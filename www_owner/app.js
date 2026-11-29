@@ -213,10 +213,24 @@ function mergeOrdersById(primaryList, secondaryList) {
 function exportMenuCode() {
   saveJson('hdo_menus', menus);
   saveJson('hdo_profile', ownerProfile);
-  const code = toCompactCode('HDM1', {
-    shop: ownerProfile,
-    menus
-  });
+  const compactMenuPayload = {
+    s: {
+      w: ownerProfile.ownerWa || '',
+      n: ownerProfile.shopName || 'Hitung Dapur',
+      a: ownerProfile.shopAddress || ''
+    },
+    m: menus.map(x => ({
+      id: x.id,
+      n: x.name,
+      p: Number(x.price) || 0,
+      c: x.category || 'Best Seller',
+      b: x.badge || x.category || 'Pilihan',
+      i: x.icon || '🍽️',
+      d: x.desc || '',
+      av: x.available !== false
+    }))
+  };
+  const code = toCompactCode('HDM1', compactMenuPayload);
   copyTextSafe(code, 'Kode Menu (HDM1:) disalin! Kirim ke Customer untuk ditempel.');
 }
 
