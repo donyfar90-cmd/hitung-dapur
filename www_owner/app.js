@@ -26,51 +26,79 @@ function parseLooseJson(rawText) {
   return parsed;
 }
 
+async function fetchWithTimeout(url, opts = {}, ms = 7000) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), ms);
+  try {
+    return await fetch(url, { ...opts, signal: ctrl.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function fetchRemoteJson(code, suffix) {
   const key = getSyncKey(code, suffix);
+  const errors = [];
+
   const kvdbUrl = `https://kvdb.io/api/v1/buckets/hitungdapur_sync_v1/keys/${key}?_t=${Date.now()}`;
   try {
-    const res = await fetch(kvdbUrl, { cache: 'no-store' });
+    const res = await fetchWithTimeout(kvdbUrl, { cache: 'no-store' });
     if (res.ok) {
       const data = parseLooseJson(await res.text());
-      if (data !== null) return data;
+      if (data !== null) return { data, source: 'kvdb', errors };
+    } else {
+      errors.push(`kvdb:${res.status}`);
     }
-  } catch {}
+  } catch (e) {
+    errors.push(`kvdb:${e && e.name === 'AbortError' ? 'timeout' : 'err'}`);
+  }
 
+  const altGet = `https://keyvalue.immanuel.co/api/KeyVal/GetValue/hitungdapur_${key}?_t=${Date.now()}`;
   try {
-    const altGet = `https://keyvalue.immanuel.co/api/KeyVal/GetValue/hitungdapur_${key}?_t=${Date.now()}`;
-    const res2 = await fetch(altGet, { cache: 'no-store' });
+    const res2 = await fetchWithTimeout(altGet, { cache: 'no-store' });
     if (res2.ok) {
       const data2 = parseLooseJson(await res2.text());
-      if (data2 !== null) return data2;
+      if (data2 !== null) return { data: data2, source: 'keyvalue', errors };
+    } else {
+      errors.push(`keyvalue:${res2.status}`);
     }
-  } catch {}
+  } catch (e) {
+    errors.push(`keyvalue:${e && e.name === 'AbortError' ? 'timeout' : 'err'}`);
+  }
 
-  return null;
+  return { data: null, source: null, errors };
 }
 
 async function pushRemoteJson(code, suffix, payload) {
   const key = getSyncKey(code, suffix);
   const serialized = JSON.stringify(payload);
   let okAny = false;
+  const errors = [];
 
   try {
-    const res = await fetch(`https://kvdb.io/api/v1/buckets/hitungdapur_sync_v1/keys/${key}`, {
+    const res = await fetchWithTimeout(`https://kvdb.io/api/v1/buckets/hitungdapur_sync_v1/keys/${key}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: serialized
     });
     if (res.ok) okAny = true;
-  } catch {}
+    else errors.push(`kvdb:${res.status}`);
+  } catch (e) {
+    errors.push(`kvdb:${e && e.name === 'AbortError' ? 'timeout' : 'err'}`);
+  }
 
   try {
-    const res2 = await fetch(`https://keyvalue.immanuel.co/api/KeyVal/UpdateValue/hitungdapur_${key}/${encodeURIComponent(serialized)}`, {
-      method: 'POST'
-    });
+    const res2 = await fetchWithTimeout(
+      `https://keyvalue.immanuel.co/api/KeyVal/UpdateValue/hitungdapur_${key}/${encodeURIComponent(serialized)}`,
+      { method: 'POST' }
+    );
     if (res2.ok) okAny = true;
-  } catch {}
+    else errors.push(`keyvalue:${res2.status}`);
+  } catch (e) {
+    errors.push(`keyvalue:${e && e.name === 'AbortError' ? 'timeout' : 'err'}`);
+  }
 
-  return okAny;
+  return { ok: okAny, errors };
 }
 
 const DEFAULT_MENUS = [
@@ -167,7 +195,7 @@ function notify(msg) {
   el.textContent = msg;
   el.style.display = 'block';
   clearTimeout(notify._t);
-  notify._t = setTimeout(() => { el.style.display = 'none'; }, 2800);
+  notify._t = setTimeout(() => { el.style.display = 'none'; }, 3400);
 }
 
 function renderOwnerHeader() {
@@ -181,43 +209,67 @@ function fillProfileInputs() {
   $('ownerSyncCodeInput').value = ownerProfile.syncCode || 'hitung-dapur-utama';
 }
 
+function normalizeOrderItem(item) {
+  if (!item || typeof item !== 'object') return null;
+  const id = String(item.id || item.code || Date.now() + '_' + Math.random().toString(36).slice(2, 6)).trim();
+  const name = item.customerName || item.name || item.nama || '';
+  const items = Array.isArray(item.items) ? item.items : [];
+  const total = Number(item.total) || items.reduce((s, x) => s + (Number(x.price) || 0) * (Number(x.qty) || 1), 0);
+  if (!name && !items.length && total <= 0) return null;
+  return {
+    ...item,
+    id,
+    code: item.code || 'HD-' + id.slice(-5),
+    customerName: name || 'Pelanggan',
+    customerPhone: item.customerPhone || item.phone || '-',
+    deliveryMode: item.deliveryMode || 'Antar ke Alamat',
+    address: item.address || '',
+    note: item.note || '',
+    items,
+    total,
+    status: item.status || 'Baru Masuk',
+    createdAt: item.createdAt || new Date().toISOString()
+  };
+}
+
 function mergeOrdersById(remoteList, localList) {
   const map = new Map();
-  if (Array.isArray(remoteList)) {
-    remoteList.forEach(item => {
-      if (item && item.id) map.set(String(item.id), item);
-    });
-  }
-  if (Array.isArray(localList)) {
-    localList.forEach(item => {
-      if (item && item.id) {
-        const existing = map.get(String(item.id));
-        if (!existing) {
-          map.set(String(item.id), item);
-        } else {
-          const rank = { 'Baru Masuk': 1, 'Diproses': 2, 'Sedang Diantar': 3, 'Selesai': 4 };
-          if ((rank[existing.status] || 0) >= (rank[item.status] || 0)) {
-            map.set(String(item.id), existing);
-          } else {
-            map.set(String(item.id), item);
-          }
-        }
-      }
-    });
-  }
-  return Array.from(map.values()).sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+  const rank = { 'Baru Masuk': 1, 'Diproses': 2, 'Sedang Diantar': 3, 'Selesai': 4 };
+  const putOrder = raw => {
+    const norm = normalizeOrderItem(raw);
+    if (!norm) return;
+    const prev = map.get(norm.id);
+    if (!prev) {
+      map.set(norm.id, norm);
+    } else {
+      const rPrev = rank[prev.status] || 0;
+      const rCurr = rank[norm.status] || 0;
+      map.set(norm.id, rPrev > rCurr ? prev : { ...prev, ...norm });
+    }
+  };
+
+  if (Array.isArray(remoteList)) remoteList.forEach(putOrder);
+  if (Array.isArray(localList)) localList.forEach(putOrder);
+
+  return Array.from(map.values()).sort(
+    (a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || ''))
+  );
 }
 
 async function pushMenusSync(silent = false) {
   saveJson('hdo_menus', menus);
-  await pushRemoteJson(ownerProfile.syncCode, 'shop', ownerProfile);
-  const ok = await pushRemoteJson(ownerProfile.syncCode, 'menus', menus);
+  const shopPush = await pushRemoteJson(ownerProfile.syncCode, 'shop', ownerProfile);
+  const menuPush = await pushRemoteJson(ownerProfile.syncCode, 'menus', menus);
+  const ok = shopPush.ok || menuPush.ok;
+  const errs = [...shopPush.errors, ...menuPush.errors];
   const timeStr = new Date().toLocaleTimeString('id-ID');
   $('ownerSyncInfo').textContent = ok
     ? `Kode: ${ownerProfile.syncCode} • Menu & toko tersinkron (${timeStr})`
-    : `Kode: ${ownerProfile.syncCode} • Tersimpan lokal (${timeStr})`;
+    : `Kode: ${ownerProfile.syncCode} • Cloud gagal (${errs.slice(0, 2).join(', ') || 'offline'}) • ${timeStr}`;
   if (!silent) {
-    notify(ok ? 'Menu berhasil dikirim & disinkronkan ke Customer' : 'Tersimpan lokal (cek koneksi internet untuk sinkron cloud)');
+    notify(ok
+      ? 'Menu berhasil dikirim & disinkronkan ke Customer'
+      : `Tersimpan lokal — server cloud gagal (${errs.slice(0, 2).join(', ') || 'cek jaringan'})`);
   }
   return ok;
 }
@@ -228,38 +280,80 @@ async function pushOrdersSync() {
 }
 
 async function pullOrdersSync(silent = false) {
-  const remoteOrders = await fetchRemoteJson(ownerProfile.syncCode, 'orders');
+  const res = await fetchRemoteJson(ownerProfile.syncCode, 'orders');
   const timeStr = new Date().toLocaleTimeString('id-ID');
-  if (Array.isArray(remoteOrders)) {
-    orders = mergeOrdersById(remoteOrders, orders);
+  if (Array.isArray(res.data)) {
+    orders = mergeOrdersById(res.data, orders);
     saveJson('hdo_orders', orders);
     renderOrders();
     $('ownerSyncInfo').textContent = `Kode: ${ownerProfile.syncCode} • Sinkron ${timeStr}`;
-    if (!silent) notify('Pesanan terbaru berhasil ditarik');
+    if (!silent) notify(`Sinkron selesai (${orders.length} pesanan tersimpan)`);
+  } else if (res.errors.length) {
+    $('ownerSyncInfo').textContent = `Kode: ${ownerProfile.syncCode} • Cloud gagal (${res.errors.join(', ')}) • ${timeStr}`;
+    if (!silent) notify(`Gagal tarik dari cloud (${res.errors.join(', ')}). Gunakan "+ Impor Kode Pesanan".`);
   } else {
     $('ownerSyncInfo').textContent = `Kode: ${ownerProfile.syncCode} • Cek ${timeStr}`;
-    if (!silent) notify('Tidak ada data pesanan baru dari cloud');
+    if (!silent) notify('Belum ada pesanan baru di cloud untuk kode ini');
   }
 }
 
-function importOrderJson() {
-  const raw = prompt('Tempel kode data pesanan dari Customer:');
-  if (!raw) return;
-  try {
-    const parsed = JSON.parse(raw.trim());
-    const list = Array.isArray(parsed) ? parsed : [parsed];
-    const valid = list.filter(x => x && x.id && x.customerName);
-    if (!valid.length) {
-      notify('Format data pesanan tidak valid');
-      return;
-    }
-    orders = mergeOrdersById(orders, valid);
-    renderOrders();
-    pushOrdersSync();
-    notify(`${valid.length} pesanan berhasil diimpor`);
-  } catch {
-    notify('Gagal membaca data pesanan');
+function extractJsonCandidates(rawText) {
+  const cleaned = rawText
+    .trim()
+    .replace(/[\u201C\u201D]/g, '"')
+    .replace(/[\u2018\u2019]/g, "'");
+
+  const candidates = [cleaned];
+  const firstArr = cleaned.indexOf('[');
+  const lastArr = cleaned.lastIndexOf(']');
+  if (firstArr !== -1 && lastArr > firstArr) {
+    candidates.push(cleaned.slice(firstArr, lastArr + 1));
   }
+  const firstObj = cleaned.indexOf('{');
+  const lastObj = cleaned.lastIndexOf('}');
+  if (firstObj !== -1 && lastObj > firstObj) {
+    candidates.push(cleaned.slice(firstObj, lastObj + 1));
+  }
+  return candidates;
+}
+
+function importOrderJson() {
+  const raw = prompt('Tempel kode data pesanan dari Customer (bisa 1 pesanan atau daftar pesanan):');
+  if (raw === null) return;
+  if (!raw.trim()) {
+    notify('Kode pesanan masih kosong');
+    return;
+  }
+
+  let parsed = null;
+  for (const cand of extractJsonCandidates(raw)) {
+    try {
+      parsed = JSON.parse(cand);
+      break;
+    } catch {}
+  }
+
+  if (!parsed) {
+    notify('Kode tidak valid atau terpotong saat disalin. Salin ulang tanpa mengurangi tanda kurung/kutip.');
+    return;
+  }
+
+  const list = Array.isArray(parsed)
+    ? parsed
+    : (parsed && Array.isArray(parsed.orders) ? parsed.orders : [parsed]);
+
+  const normalizedList = list.map(normalizeOrderItem).filter(Boolean);
+  if (!normalizedList.length) {
+    notify('Data pesanan tidak memiliki nama pelanggan atau item pesanan.');
+    return;
+  }
+
+  const beforeCount = orders.length;
+  orders = mergeOrdersById(orders, normalizedList);
+  saveJson('hdo_orders', orders);
+  renderOrders();
+  pushOrdersSync();
+  notify(`Berhasil memproses ${normalizedList.length} pesanan (total tersimpan: ${orders.length}, sebelumnya: ${beforeCount})`);
 }
 
 function renderStats() {
