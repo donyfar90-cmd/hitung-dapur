@@ -1,77 +1,127 @@
-const $ = (id) => document.getElementById(id);
-const rupiah = (n) => "Rp " + (Number(n) || 0).toLocaleString("id-ID");
-const esc = (s) =>
-  String(s ?? "").replace(
-    /[&<>"']/g,
-    (c) =>
-      ({
-        "&": "&amp;",
-        "<": "&lt;",
-        ">": "&gt;",
-        '"': "&quot;",
-        "'": "&#39;",
-      }[c])
-  );
+const $ = id => document.getElementById(id);
+const rupiah = n => 'Rp ' + (Number(n) || 0).toLocaleString('id-ID');
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({
+  '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+}[c]));
 
-const SYNC_ENDPOINT =
-  "https://kvdb.io/api/v1/buckets/hitungdapur_sync_v1/keys/";
+function sanitizeSyncCode(raw) {
+  const cleaned = String(raw || 'hitung-dapur-utama').trim().replace(/[^a-zA-Z0-9_-]/g, '_');
+  return cleaned || 'hitung-dapur-utama';
+}
+
+function getSyncKey(code, suffix) {
+  return encodeURIComponent(`${sanitizeSyncCode(code)}_${suffix}`);
+}
+
+async function fetchRemoteJson(code, suffix) {
+  const key = getSyncKey(code, suffix);
+  const kvdbUrl = `https://kvdb.io/api/v1/buckets/hitungdapur_sync_v1/keys/${key}?_t=${Date.now()}`;
+  try {
+    const res = await fetch(kvdbUrl, { cache: 'no-store' });
+    if (res.ok) {
+      const txt = await res.text();
+      if (txt && txt.trim() !== '') {
+        return JSON.parse(txt);
+      }
+    }
+  } catch {}
+
+  try {
+    const altGet = `https://keyvalue.immanuel.co/api/KeyVal/GetValue/hitungdapur_${key}?_t=${Date.now()}`;
+    const res2 = await fetch(altGet, { cache: 'no-store' });
+    if (res2.ok) {
+      const txt2 = await res2.text();
+      if (txt2 && txt2.trim() !== '' && txt2.trim() !== 'null') {
+        const unquoted = txt2.startsWith('"') && txt2.endsWith('"') ? JSON.parse(txt2) : txt2;
+        return typeof unquoted === 'string' ? JSON.parse(unquoted) : unquoted;
+      }
+    }
+  } catch {}
+
+  return null;
+}
+
+async function pushRemoteJson(code, suffix, payload) {
+  const key = getSyncKey(code, suffix);
+  const serialized = JSON.stringify(payload);
+  let okAny = false;
+
+  try {
+    const res = await fetch(`https://kvdb.io/api/v1/buckets/hitungdapur_sync_v1/keys/${key}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: serialized
+    });
+    if (res.ok) okAny = true;
+  } catch {}
+
+  try {
+    const res2 = await fetch(`https://keyvalue.immanuel.co/api/KeyVal/UpdateValue/hitungdapur_${key}/${encodeURIComponent(serialized)}`, {
+      method: 'POST'
+    });
+    if (res2.ok) okAny = true;
+  } catch {}
+
+  return okAny;
+}
+
 
 const DEFAULT_MENUS = [
   {
-    id: "m-1",
-    name: "Nasi Goreng Rempah Kampung",
-    category: "Best Seller",
-    badge: "Best Seller",
+    id: 'm-1',
+    name: 'Nasi Goreng Rempah Kampung',
+    category: 'Best Seller',
+    badge: 'Best Seller',
     badgeGreen: false,
-    icon: "🍛",
-    desc: "Bumbu rempah segar, telur kampung, ayam suwir gurih, dan acar renyah.",
+    icon: '🍛',
+    desc: 'Bumbu rempah segar, telur kampung, ayam suwir gurih, dan acar renyah.',
     price: 22000,
-    available: true,
+    available: true
   },
   {
-    id: "m-2",
-    name: "Ayam Bakar Madu Pedas Manis",
-    category: "Makanan Utama",
-    badge: "Favorit",
+    id: 'm-2',
+    name: 'Ayam Bakar Madu Pedas Manis',
+    category: 'Makanan Utama',
+    badge: 'Favorit',
     badgeGreen: true,
-    icon: "🍗",
-    desc: "Ayam pilihan diungkep bumbu rempah lalu dibakar dengan olesan madu & sambal terasi.",
+    icon: '🍗',
+    desc: 'Ayam pilihan diungkep bumbu rempah lalu dibakar dengan olesan madu & sambal terasi.',
     price: 26000,
-    available: true,
+    available: true
   },
   {
-    id: "m-3",
-    name: "Mie Goreng Jawa Spesial",
-    category: "Makanan Utama",
-    badge: "Hangat",
+    id: 'm-3',
+    name: 'Mie Goreng Jawa Spesial',
+    category: 'Makanan Utama',
+    badge: 'Hangat',
     badgeGreen: true,
-    icon: "🍜",
-    desc: "Mie kenyal dimasak wajan panas dengan sawi, kol, bakso, dan bawang goreng.",
+    icon: '🍜',
+    desc: 'Mie kenyal dimasak wajan panas dengan sawi, kol, bakso, dan bawang goreng.',
     price: 20000,
-    available: true,
+    available: true
   },
   {
-    id: "m-4",
-    name: "Tahu Walik Crispy Isi Ayam",
-    category: "Camilan & Minuman",
-    badge: "Best Seller",
+    id: 'm-4',
+    name: 'Tahu Walik Crispy Isi Ayam',
+    category: 'Camilan & Minuman',
+    badge: 'Best Seller',
     badgeGreen: false,
-    icon: "🥟",
-    desc: "Renyah di luar, lembut gurih di dalam, disajikan dengan cocolan sambal petis.",
+    icon: '🥟',
+    desc: 'Renyah di luar, lembut gurih di dalam, disajikan dengan cocolan sambal petis.',
     price: 15000,
-    available: true,
+    available: true
   },
   {
-    id: "m-5",
-    name: "Es Teh Kampul Jeruk Nipis",
-    category: "Camilan & Minuman",
-    badge: "Segar",
+    id: 'm-5',
+    name: 'Es Teh Kampul Jeruk Nipis',
+    category: 'Camilan & Minuman',
+    badge: 'Segar',
     badgeGreen: true,
-    icon: "🍹",
-    desc: "Teh seduh wangi berpadu perasan jeruk nipis segar pelepas dahaga.",
+    icon: '🍹',
+    desc: 'Teh seduh wangi berpadu perasan jeruk nipis segar pelepas dahaga.',
     price: 8000,
-    available: true,
-  },
+    available: true
+  }
 ];
 
 function loadJson(key, fallback) {
@@ -89,184 +139,215 @@ function saveJson(key, val) {
   } catch {}
 }
 
-let syncCode = loadJson("hdo_sync_code", "hitung-dapur-utama");
-let menus = loadJson("hdo_menus", DEFAULT_MENUS);
+let ownerProfile = loadJson('hdo_profile', {
+  ownerWa: '6281234567890',
+  shopName: 'Hitung Dapur',
+  shopAddress: 'Jl. Dapur Sehat No. 10',
+  syncCode: 'hitung-dapur-utama'
+});
+ownerProfile.syncCode = sanitizeSyncCode(ownerProfile.syncCode);
+
+let menus = loadJson('hdo_menus', DEFAULT_MENUS);
 if (!Array.isArray(menus) || !menus.length) {
   menus = DEFAULT_MENUS;
-  saveJson("hdo_menus", menus);
+  saveJson('hdo_menus', menus);
 }
-let orders = loadJson("hdo_orders", []);
+let orders = loadJson('hdo_orders', []);
 if (!Array.isArray(orders)) orders = [];
 
 function notify(msg) {
-  const el = $("toast");
+  const el = $('toast');
   el.textContent = msg;
-  el.style.display = "block";
+  el.style.display = 'block';
   clearTimeout(notify._t);
-  notify._t = setTimeout(() => {
-    el.style.display = "none";
-  }, 2600);
+  notify._t = setTimeout(() => { el.style.display = 'none'; }, 2600);
 }
 
-function getSyncKey(suffix) {
-  const cleanCode = String(syncCode || "hitung-dapur-utama")
-    .trim()
-    .replace(/[^a-zA-Z0-9_-]/g, "_");
-  return encodeURIComponent(`${cleanCode}_${suffix}`);
+function renderOwnerHeader() {
+  $('ownerShopTitle').textContent = `${ownerProfile.shopName || 'Hitung Dapur'} Pemilik`;
+}
+
+function fillProfileInputs() {
+  $('ownerWaInput').value = ownerProfile.ownerWa || '';
+  $('ownerShopNameInput').value = ownerProfile.shopName || 'Hitung Dapur';
+  $('ownerShopAddressInput').value = ownerProfile.shopAddress || '';
+  $('ownerSyncCodeInput').value = ownerProfile.syncCode || 'hitung-dapur-utama';
+}
+
+function mergeOrdersById(remoteList, localList) {
+  const map = new Map();
+  if (Array.isArray(remoteList)) {
+    remoteList.forEach(item => {
+      if (item && item.id) map.set(String(item.id), item);
+    });
+  }
+  if (Array.isArray(localList)) {
+    localList.forEach(item => {
+      if (item && item.id && !map.has(String(item.id))) {
+        map.set(String(item.id), item);
+      }
+    });
+  }
+  return Array.from(map.values()).sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+}
+
+async function pushShopProfileSync(silent = true) {
+  saveJson('hdo_profile', ownerProfile);
+  const ok = await pushRemoteJson(ownerProfile.syncCode, 'shop', ownerProfile);
+  if (!silent) {
+    notify(ok ? 'Profil toko & WA tersinkron ke Customer' : 'Profil tersimpan di lokal');
+  }
+  return ok;
 }
 
 async function pushMenusSync(silent = false) {
-  saveJson("hdo_menus", menus);
-  try {
-    await fetch(SYNC_ENDPOINT + getSyncKey("menus"), {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(menus),
-    });
-    $(
-      "ownerSyncInfo"
-    ).textContent = `Kode: ${syncCode} • Menu tersinkron ke Customer`;
-    if (!silent) notify("Menu berhasil disinkronkan ke APK Customer");
-  } catch {
-    if (!silent)
-      notify("Tersimpan di lokal (sinkron online menunggu internet)");
+  saveJson('hdo_menus', menus);
+  await pushRemoteJson(ownerProfile.syncCode, 'shop', ownerProfile);
+  const ok = await pushRemoteJson(ownerProfile.syncCode, 'menus', menus);
+  const timeStr = new Date().toLocaleTimeString('id-ID');
+  $('ownerSyncInfo').textContent = ok
+    ? `Kode: ${ownerProfile.syncCode} • Menu & toko tersinkron (${timeStr})`
+    : `Kode: ${ownerProfile.syncCode} • Tersimpan lokal (${timeStr})`;
+  if (!silent) {
+    notify(ok ? 'Menu berhasil dikirim & disinkronkan ke Customer' : 'Tersimpan lokal (cek koneksi internet untuk sinkron cloud)');
   }
+  return ok;
 }
 
 async function pushOrdersSync() {
-  saveJson("hdo_orders", orders);
-  try {
-    await fetch(SYNC_ENDPOINT + getSyncKey("orders"), {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(orders),
-    });
-  } catch {}
+  saveJson('hdo_orders', orders);
+  return pushRemoteJson(ownerProfile.syncCode, 'orders', orders);
 }
 
 async function pullOrdersSync(silent = false) {
-  try {
-    const res = await fetch(SYNC_ENDPOINT + getSyncKey("orders"), {
-      cache: "no-store",
-    });
-    if (res.ok) {
-      const remoteOrders = await res.json();
-      if (Array.isArray(remoteOrders)) {
-        orders = remoteOrders;
-        saveJson("hdo_orders", orders);
-        renderOrders();
-        renderStats();
-      }
-    }
-    $(
-      "ownerSyncInfo"
-    ).textContent = `Kode: ${syncCode} • Sinkron ${new Date().toLocaleTimeString( "id-ID" )}`;
-    if (!silent) notify("Pesanan terbaru berhasil ditarik dari Customer");
-  } catch {
-    if (!silent) notify("Tidak dapat menarik data online saat ini");
+  const remoteOrders = await fetchRemoteJson(ownerProfile.syncCode, 'orders');
+  const timeStr = new Date().toLocaleTimeString('id-ID');
+  if (Array.isArray(remoteOrders)) {
+    orders = mergeOrdersById(remoteOrders, orders);
+    saveJson('hdo_orders', orders);
+    renderOrders();
+    $('ownerSyncInfo').textContent = `Kode: ${ownerProfile.syncCode} • Sinkron ${timeStr}`;
+    if (!silent) notify('Pesanan terbaru berhasil ditarik dari Customer');
+  } else {
+    $('ownerSyncInfo').textContent = `Kode: ${ownerProfile.syncCode} • Cek ${timeStr}`;
+    if (!silent) notify('Belum ada pesanan baru di cloud');
   }
 }
 
 function renderStats() {
   const today = new Date().toISOString().slice(0, 10);
-  const todayOrders = orders.filter(
-    (o) => (o.createdAt || "").slice(0, 10) === today
-  );
-  $("statOrders").textContent = String(todayOrders.length);
-  $("statSales").textContent = rupiah(
-    todayOrders.reduce((s, o) => s + (Number(o.total) || 0), 0)
-  );
-  $("orderBadge").textContent = String(orders.length);
+  const todayOrders = orders.filter(o => (o.createdAt || '').slice(0, 10) === today);
+  $('statOrders').textContent = String(todayOrders.length);
+  $('statSales').textContent = rupiah(todayOrders.reduce((s, o) => s + (Number(o.total) || 0), 0));
+  $('orderBadge').textContent = String(orders.length);
 }
 
 function renderOrders() {
   renderStats();
-  const box = $("ordersList");
+  const box = $('ordersList');
   if (!orders.length) {
-    box.innerHTML =
-      '<p class="muted">Belum ada pesanan masuk. Klik "Tarik Pesanan" atau tunggu pesanan baru dari pelanggan.</p>';
+    box.innerHTML = '<p class="muted">Belum ada pesanan masuk. Klik "Tarik Pesanan" atau tunggu pesanan baru dari pelanggan.</p>';
     return;
   }
 
   const nextStatusMap = {
-    "Baru Masuk": "Diproses",
-    Diproses: "Sedang Diantar",
-    "Sedang Diantar": "Selesai",
-    Selesai: "Baru Masuk",
+    'Baru Masuk': 'Diproses',
+    'Diproses': 'Sedang Diantar',
+    'Sedang Diantar': 'Selesai',
+    'Selesai': 'Baru Masuk'
   };
 
-  box.innerHTML = orders
-    .map(
-      (o) => ` <div class="order-row"> <div class="grow"> <div><strong>#${esc(o.code || o.id)} • ${esc( o.customerName )}</strong> <span class="status-tag">${esc( o.status || "Baru Masuk" )}</span></div> <div class="muted">WA: ${esc(o.customerPhone)} • ${esc( o.deliveryMode || "Antar" )} • ${new Date(o.createdAt || Date.now()).toLocaleString("id-ID")}</div> ${ o.address ? `<div class="muted">Alamat: <b>${esc(o.address)}</b></div>` : "" } <div style="margin:6px 0;">${(o.items || []) .map((i) => `${esc(i.name)} (${i.qty}x)`) .join(", ")}</div> <div class="muted">Catatan: ${esc(o.note || "-")}</div> <div style="margin-top:4px;"><strong>Total: ${rupiah( o.total )}</strong></div> </div> <div class="btn-row" style="margin-top:0;"> <button class="primary advance-status" type="button" data-id="${esc( o.id )}">Ubah ke: ${esc(nextStatusMap[o.status] || "Diproses")}</button> <button class="danger del-order" type="button" data-id="${esc( o.id )}">Hapus</button> </div> </div> `
-    )
-    .join("");
+  box.innerHTML = orders.map(o => `
+    <div class="order-row">
+      <div class="grow">
+        <div><strong>#${esc(o.code || o.id)} • ${esc(o.customerName)}</strong> <span class="status-tag">${esc(o.status || 'Baru Masuk')}</span></div>
+        <div class="muted">WA: ${esc(o.customerPhone)} • ${esc(o.deliveryMode || 'Antar')} • ${new Date(o.createdAt || Date.now()).toLocaleString('id-ID')}</div>
+        ${o.address ? `<div class="muted">Alamat: <b>${esc(o.address)}</b></div>` : ''}
+        <div style="margin:6px 0;">${(o.items || []).map(i => `${esc(i.name)} (${i.qty}x)`).join(', ')}</div>
+        <div class="muted">Catatan: ${esc(o.note || '-')}</div>
+        <div style="margin-top:4px;"><strong>Total: ${rupiah(o.total)}</strong></div>
+      </div>
+      <div class="btn-row" style="margin-top:0;">
+        <button class="primary advance-status" type="button" data-id="${esc(o.id)}">Ubah ke: ${esc(nextStatusMap[o.status] || 'Diproses')}</button>
+        <button class="danger del-order" type="button" data-id="${esc(o.id)}">Hapus</button>
+      </div>
+    </div>
+  `).join('');
 
-  box.querySelectorAll(".advance-status").forEach((btn) => {
+  box.querySelectorAll('.advance-status').forEach(btn => {
     btn.onclick = () => {
-      const target = orders.find((x) => x.id === btn.dataset.id);
+      const target = orders.find(x => x.id === btn.dataset.id);
       if (!target) return;
-      target.status = nextStatusMap[target.status] || "Diproses";
+      target.status = nextStatusMap[target.status] || 'Diproses';
       renderOrders();
       pushOrdersSync();
       notify(`Status #${target.code || target.id} menjadi "${target.status}"`);
     };
   });
 
-  box.querySelectorAll(".del-order").forEach((btn) => {
+  box.querySelectorAll('.del-order').forEach(btn => {
     btn.onclick = () => {
-      orders = orders.filter((x) => x.id !== btn.dataset.id);
+      orders = orders.filter(x => x.id !== btn.dataset.id);
       renderOrders();
       pushOrdersSync();
-      notify("Pesanan dihapus");
+      notify('Pesanan dihapus');
     };
   });
 }
 
 function resetMenuForm() {
-  $("editMenuId").value = "";
-  $("menuName").value = "";
-  $("menuPrice").value = "";
-  $("menuCategory").value = "Best Seller";
-  $("menuBadge").value = "Best Seller";
-  $("menuIcon").value = "🍛";
-  $("menuDesc").value = "";
-  $("cancelEditBtn").classList.add("hidden");
-  $("saveMenuBtn").textContent = "Simpan & Sinkronkan Menu";
+  $('editMenuId').value = '';
+  $('menuName').value = '';
+  $('menuPrice').value = '';
+  $('menuCategory').value = 'Best Seller';
+  $('menuBadge').value = 'Best Seller';
+  $('menuIcon').value = '🍛';
+  $('menuDesc').value = '';
+  $('cancelEditBtn').classList.add('hidden');
+  $('saveMenuBtn').textContent = 'Simpan & Sinkronkan Menu';
 }
 
 function renderOwnerMenus() {
-  const box = $("ownerMenuList");
+  const box = $('ownerMenuList');
   if (!menus.length) {
     box.innerHTML = '<p class="muted">Belum ada menu.</p>';
     return;
   }
 
-  box.innerHTML = menus
-    .map(
-      (m) => ` <div class="admin-row"> <div class="grow"> <strong>${esc(m.icon || "🍽️")} ${esc(m.name)}</strong> <div class="muted">${rupiah(m.price)} • ${esc( m.category || "" )} • ${esc(m.badge || "")} • <b>${ m.available === false ? "Nonaktif" : "Aktif" }</b></div> </div> <div class="btn-row" style="margin-top:0;"> <button class="outline edit-menu" type="button" data-id="${esc( m.id )}">Edit</button> <button class="outline toggle-menu" type="button" data-id="${esc( m.id )}">${m.available === false ? "Aktifkan" : "Nonaktifkan"}</button> <button class="danger del-menu" type="button" data-id="${esc( m.id )}">Hapus</button> </div> </div> `
-    )
-    .join("");
+  box.innerHTML = menus.map(m => `
+    <div class="admin-row">
+      <div class="grow">
+        <strong>${esc(m.icon || '🍽️')} ${esc(m.name)}</strong>
+        <div class="muted">${rupiah(m.price)} • ${esc(m.category || '')} • ${esc(m.badge || '')} • <b>${m.available === false ? 'Nonaktif' : 'Aktif'}</b></div>
+      </div>
+      <div class="btn-row" style="margin-top:0;">
+        <button class="outline edit-menu" type="button" data-id="${esc(m.id)}">Edit</button>
+        <button class="outline toggle-menu" type="button" data-id="${esc(m.id)}">${m.available === false ? 'Aktifkan' : 'Nonaktifkan'}</button>
+        <button class="danger del-menu" type="button" data-id="${esc(m.id)}">Hapus</button>
+      </div>
+    </div>
+  `).join('');
 
-  box.querySelectorAll(".edit-menu").forEach((btn) => {
+  box.querySelectorAll('.edit-menu').forEach(btn => {
     btn.onclick = () => {
-      const m = menus.find((x) => x.id === btn.dataset.id);
+      const m = menus.find(x => x.id === btn.dataset.id);
       if (!m) return;
-      $("editMenuId").value = m.id;
-      $("menuName").value = m.name;
-      $("menuPrice").value = m.price;
-      $("menuCategory").value = m.category || "Best Seller";
-      $("menuBadge").value = m.badge || "Best Seller";
-      $("menuIcon").value = m.icon || "🍽️";
-      $("menuDesc").value = m.desc || "";
-      $("cancelEditBtn").classList.remove("hidden");
-      $("saveMenuBtn").textContent = "Update & Sinkronkan";
-      window.scrollTo({ top: 0, behavior: "smooth" });
+      $('editMenuId').value = m.id;
+      $('menuName').value = m.name;
+      $('menuPrice').value = m.price;
+      $('menuCategory').value = m.category || 'Best Seller';
+      $('menuBadge').value = m.badge || 'Best Seller';
+      $('menuIcon').value = m.icon || '🍽️';
+      $('menuDesc').value = m.desc || '';
+      $('cancelEditBtn').classList.remove('hidden');
+      $('saveMenuBtn').textContent = 'Update & Sinkronkan';
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     };
   });
 
-  box.querySelectorAll(".toggle-menu").forEach((btn) => {
+  box.querySelectorAll('.toggle-menu').forEach(btn => {
     btn.onclick = () => {
-      const m = menus.find((x) => x.id === btn.dataset.id);
+      const m = menus.find(x => x.id === btn.dataset.id);
       if (!m) return;
       m.available = m.available === false;
       renderOwnerMenus();
@@ -274,44 +355,35 @@ function renderOwnerMenus() {
     };
   });
 
-  box.querySelectorAll(".del-menu").forEach((btn) => {
+  box.querySelectorAll('.del-menu').forEach(btn => {
     btn.onclick = () => {
-      menus = menus.filter((x) => x.id !== btn.dataset.id);
+      menus = menus.filter(x => x.id !== btn.dataset.id);
       renderOwnerMenus();
       pushMenusSync(false);
     };
   });
 }
 
-$("saveMenuBtn").onclick = () => {
-  const name = $("menuName").value.trim();
-  const price = Number($("menuPrice").value);
+$('saveMenuBtn').onclick = () => {
+  const name = $('menuName').value.trim();
+  const price = Number($('menuPrice').value);
   if (!name || price <= 0) {
-    notify("Isi nama menu dan harga jual yang valid");
+    notify('Isi nama menu dan harga jual yang valid');
     return;
   }
-  const category = $("menuCategory").value;
-  const badge = $("menuBadge").value.trim() || category;
-  const icon = $("menuIcon").value.trim() || "🍽️";
-  const desc = $("menuDesc").value.trim();
-  const badgeGreen = badge.toLowerCase() !== "best seller";
-  const editId = $("editMenuId").value;
+  const category = $('menuCategory').value;
+  const badge = $('menuBadge').value.trim() || category;
+  const icon = $('menuIcon').value.trim() || '🍽️';
+  const desc = $('menuDesc').value.trim();
+  const badgeGreen = badge.toLowerCase() !== 'best seller';
+  const editId = $('editMenuId').value;
 
   if (editId) {
-    const target = menus.find((x) => x.id === editId);
-    if (target)
-      Object.assign(target, {
-        name,
-        price,
-        category,
-        badge,
-        icon,
-        desc,
-        badgeGreen,
-      });
+    const target = menus.find(x => x.id === editId);
+    if (target) Object.assign(target, { name, price, category, badge, icon, desc, badgeGreen });
   } else {
     menus.unshift({
-      id: "m-" + Date.now(),
+      id: 'm-' + Date.now(),
       name,
       price,
       category,
@@ -319,7 +391,7 @@ $("saveMenuBtn").onclick = () => {
       icon,
       desc,
       badgeGreen,
-      available: true,
+      available: true
     });
   }
 
@@ -328,75 +400,94 @@ $("saveMenuBtn").onclick = () => {
   pushMenusSync(false);
 };
 
-$("cancelEditBtn").onclick = resetMenuForm;
+$('cancelEditBtn').onclick = resetMenuForm;
 
-document.querySelectorAll("#ownerTabs .tab").forEach((tab) => {
+document.querySelectorAll('#ownerTabs .tab').forEach(tab => {
   tab.onclick = () => {
-    document
-      .querySelectorAll("#ownerTabs .tab")
-      .forEach((t) => t.classList.remove("active"));
-    document
-      .querySelectorAll(".panel")
-      .forEach((p) => p.classList.remove("active"));
-    tab.classList.add("active");
-    $(tab.dataset.tab).classList.add("active");
+    document.querySelectorAll('#ownerTabs .tab').forEach(t => t.classList.remove('active'));
+    document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+    tab.classList.add('active');
+    $(tab.dataset.tab).classList.add('active');
   };
 });
 
 function addIngredientRow() {
-  const row = document.createElement("div");
-  row.className = "ingredient-row";
-  row.innerHTML = ` <input class="ing-name grow" type="text" placeholder="Nama bahan"> <input class="ing-price" type="number" min="0" placeholder="Harga bahan" style="width:140px;"> <input class="ing-qty" type="number" min="0" value="1" placeholder="Jumlah" style="width:90px;"> <button class="danger remove-ing" type="button">×</button> `;
-  row.querySelector(".remove-ing").onclick = () => row.remove();
-  $("ingredientsList").appendChild(row);
+  const row = document.createElement('div');
+  row.className = 'ingredient-row';
+  row.innerHTML = `
+    <input class="ing-name grow" type="text" placeholder="Nama bahan">
+    <input class="ing-price" type="number" min="0" placeholder="Harga bahan" style="width:140px;">
+    <input class="ing-qty" type="number" min="0" value="1" placeholder="Jumlah" style="width:90px;">
+    <button class="danger remove-ing" type="button">×</button>
+  `;
+  row.querySelector('.remove-ing').onclick = () => row.remove();
+  $('ingredientsList').appendChild(row);
 }
 
-$("addIngredientBtn").onclick = addIngredientRow;
+$('addIngredientBtn').onclick = addIngredientRow;
 addIngredientRow();
 
-$("calculateHppBtn").onclick = () => {
-  const ingTotal = [...document.querySelectorAll(".ingredient-row")].reduce(
-    (sum, r) => {
-      const p = Number(r.querySelector(".ing-price").value) || 0;
-      const q = Number(r.querySelector(".ing-qty").value) || 0;
-      return sum + p * q;
-    },
-    0
-  );
-  const portion = Math.max(1, Number($("portion").value) || 1);
-  const extra = Number($("extraCost").value) || 0;
-  const margin = Number($("margin").value) || 0;
+$('calculateHppBtn').onclick = () => {
+  const ingTotal = [...document.querySelectorAll('.ingredient-row')].reduce((sum, r) => {
+    const p = Number(r.querySelector('.ing-price').value) || 0;
+    const q = Number(r.querySelector('.ing-qty').value) || 0;
+    return sum + p * q;
+  }, 0);
+  const portion = Math.max(1, Number($('portion').value) || 1);
+  const extra = Number($('extraCost').value) || 0;
+  const margin = Number($('margin').value) || 0;
   const totalModal = ingTotal + extra;
   const hpp = totalModal / portion;
   const suggestSell = hpp * (1 + margin / 100);
 
-  $("hppResult").classList.remove("hidden");
-  $("hppResult").innerHTML = ` <strong>Ringkasan HPP</strong> <p>Total bahan: <b>${rupiah(ingTotal)}</b> • Biaya tambahan: <b>${rupiah( extra )}</b></p> <p>Total modal: <b>${rupiah(totalModal)}</b> • HPP/porsi: <b>${rupiah( Math.round(hpp) )}</b></p> <p>Saran harga jual (margin ${margin}%): <b>${rupiah( Math.round(suggestSell) )}</b></p> `;
+  $('hppResult').classList.remove('hidden');
+  $('hppResult').innerHTML = `
+    <strong>Ringkasan HPP</strong>
+    <p>Total bahan: <b>${rupiah(ingTotal)}</b> • Biaya tambahan: <b>${rupiah(extra)}</b></p>
+    <p>Total modal: <b>${rupiah(totalModal)}</b> • HPP/porsi: <b>${rupiah(Math.round(hpp))}</b></p>
+    <p>Saran harga jual (margin ${margin}%): <b>${rupiah(Math.round(suggestSell))}</b></p>
+  `;
 };
 
-$("refreshSyncBtn").onclick = () => pullOrdersSync(false);
-$("pushMenuSyncBtn").onclick = () => pushMenusSync(false);
+$('refreshSyncBtn').onclick = () => pullOrdersSync(false);
+$('pushMenuSyncBtn').onclick = () => pushMenusSync(false);
 
-$("saveOwnerSyncBtn").onclick = () => {
-  const nextCode = (
-    $("ownerSyncCodeInput").value.trim() || "hitung-dapur-utama"
-  ).replace(/[^a-zA-Z0-9_-]/g, "_");
-  syncCode = nextCode;
-  saveJson("hdo_sync_code", syncCode);
+$('saveOwnerSyncBtn').onclick = () => {
+  const wa = $('ownerWaInput').value.replace(/[^0-9]/g, '');
+  const shopName = $('ownerShopNameInput').value.trim() || 'Hitung Dapur';
+  const shopAddress = $('ownerShopAddressInput').value.trim();
+  const nextCode = sanitizeSyncCode($('ownerSyncCodeInput').value || 'hitung-dapur-utama');
+
+  if (wa.length < 8) {
+    notify('Masukkan nomor WA owner yang valid (contoh: 6281234567890)');
+    return;
+  }
+
+  ownerProfile = {
+    ownerWa: wa,
+    shopName,
+    shopAddress,
+    syncCode: nextCode
+  };
+  saveJson('hdo_profile', ownerProfile);
+  fillProfileInputs();
+  renderOwnerHeader();
   pushMenusSync(true);
   pullOrdersSync(false);
+  notify('WA Owner, Nama Toko & Alamat tersimpan dan disinkronkan');
 };
 
-$("clearOrdersBtn").onclick = () => {
+$('clearOrdersBtn').onclick = () => {
   orders = [];
   renderOrders();
   pushOrdersSync();
-  notify("Riwayat pesanan dibersihkan");
+  notify('Riwayat pesanan dibersihkan');
 };
 
-$("ownerSyncCodeInput").value = syncCode;
+fillProfileInputs();
+renderOwnerHeader();
 renderOwnerMenus();
 renderOrders();
 pushMenusSync(true);
 pullOrdersSync(true);
-setInterval(() => pullOrdersSync(true), 20000);
+setInterval(() => pullOrdersSync(true), 15000);

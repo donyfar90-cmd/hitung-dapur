@@ -12,7 +12,7 @@
     <div class="brand">
       <div class="logo">HD</div>
       <div>
-        <h1>Hitung Dapur Pemilik</h1>
+        <h1 id="ownerShopTitle">Hitung Dapur Pemilik</h1>
         <small id="ownerSyncInfo">Sinkron otomatis dengan APK Customer</small>
       </div>
     </div>
@@ -38,7 +38,7 @@
       <button class="tab active" type="button" data-tab="ordersTab">Pesanan Masuk (<span id="orderBadge">0</span>)</button>
       <button class="tab" type="button" data-tab="menuTab">Kelola Menu</button>
       <button class="tab" type="button" data-tab="hppTab">Kalkulator HPP</button>
-      <button class="tab" type="button" data-tab="syncTab">Pengaturan Sinkron</button>
+      <button class="tab" type="button" data-tab="syncTab">Pengaturan Toko & WA</button>
     </nav>
 
     <section id="ordersTab" class="panel active">
@@ -75,7 +75,7 @@
             </select>
           </label>
           <label>
-            Badge & Ikon
+            Badge
             <input id="menuBadge" type="text" placeholder="Best Seller" value="Best Seller">
           </label>
           <label>
@@ -119,12 +119,26 @@
 
     <section id="syncTab" class="panel">
       <div class="card">
-        <h2>Kode Sinkronisasi Toko</h2>
-        <p class="muted">Gunakan Kode Sinkronisasi yang sama persis di APK Pemilik dan APK Customer agar katalog menu dan laporan pesanan selalu sinkron.</p>
-        <label style="margin-top:10px;">
-          Kode Sinkronisasi Toko
-          <input id="ownerSyncCodeInput" type="text" placeholder="hitung-dapur-utama">
-        </label>
+        <h2>Pengaturan WA Owner, Nama Toko & Alamat</h2>
+        <p class="muted">Atur nomor WA pemilik, nama toko, alamat toko, dan Kode Sinkronisasi agar sinkron dengan APK Customer.</p>
+        <div class="form-grid" style="margin-top:10px;">
+          <label>
+            Nomor WhatsApp Owner (awali 62) *
+            <input id="ownerWaInput" type="tel" inputmode="tel" placeholder="6281234567890">
+          </label>
+          <label>
+            Nama Toko / Usaha *
+            <input id="ownerShopNameInput" type="text" placeholder="Hitung Dapur">
+          </label>
+          <label class="wide">
+            Alamat Toko
+            <input id="ownerShopAddressInput" type="text" placeholder="Jl. Contoh No. 123, Surabaya">
+          </label>
+          <label class="wide">
+            Kode Sinkronisasi Toko (Samakan dengan APK Customer)
+            <input id="ownerSyncCodeInput" type="text" placeholder="hitung-dapur-utama">
+          </label>
+        </div>
         <div class="btn-row">
           <button id="saveOwnerSyncBtn" class="primary" type="button">Simpan & Sinkronkan Sekarang</button>
           <button id="clearOrdersBtn" class="danger" type="button">Bersihkan Riwayat Pesanan</button>
