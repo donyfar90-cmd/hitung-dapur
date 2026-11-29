@@ -1,0 +1,6 @@
+{
+  "appId": "com.donyfar90.hitungdapur",
+  "appName": "Hitung Dapur",
+  "webDir": ".",
+  "bundledWebRuntime": false
+}
