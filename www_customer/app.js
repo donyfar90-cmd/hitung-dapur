@@ -65,7 +65,6 @@ async function pushRemoteJson(code, suffix, payload) {
   return okAny;
 }
 
-
 const DEFAULT_MENUS = [
   {
     id: 'm-1',
@@ -368,8 +367,7 @@ function buildOrderReport(order) {
     ``,
     `Mohon konfirmasi pesanan agar bisa segera diproses & diantar.`
   ].filter(Boolean);
-  return lines.join('
-');
+  return lines.join('\n');
 }
 
 function createOrderRecord() {
