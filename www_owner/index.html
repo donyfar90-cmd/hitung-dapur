@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#145b43">
+  <title>Hitung Dapur Pemilik — Kelola Pesanan, Menu & HPP</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo">HD</div>
+      <div>
+        <h1>Hitung Dapur Pemilik</h1>
+        <small id="ownerSyncInfo">Sinkron otomatis dengan APK Customer</small>
+      </div>
+    </div>
+    <div class="top-actions">
+      <button id="refreshSyncBtn" class="outline" type="button">🔄 Tarik Pesanan</button>
+      <button id="pushMenuSyncBtn" class="primary" type="button">⬆️ Kirim Menu ke Customer</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <div class="stat-grid">
+      <div class="card stat">
+        <small>Pesanan Hari Ini</small>
+        <strong id="statOrders">0</strong>
+      </div>
+      <div class="card stat">
+        <small>Omzet Hari Ini</small>
+        <strong id="statSales">Rp 0</strong>
+      </div>
+    </div>
+
+    <nav class="tabs" id="ownerTabs">
+      <button class="tab active" type="button" data-tab="ordersTab">Pesanan Masuk (<span id="orderBadge">0</span>)</button>
+      <button class="tab" type="button" data-tab="menuTab">Kelola Menu</button>
+      <button class="tab" type="button" data-tab="hppTab">Kalkulator HPP</button>
+      <button class="tab" type="button" data-tab="syncTab">Pengaturan Sinkron</button>
+    </nav>
+
+    <section id="ordersTab" class="panel active">
+      <div class="card">
+        <div class="section-head">
+          <div>
+            <h2>Laporan Pesanan Pelanggan</h2>
+            <p class="muted">Perbarui status pesanan agar pelanggan memantau proses konfirmasi, masak, antar, atau selesai.</p>
+          </div>
+        </div>
+        <div id="ordersList"></div>
+      </div>
+    </section>
+
+    <section id="menuTab" class="panel">
+      <div class="card">
+        <h2>Tambah / Edit Menu Eksklusif</h2>
+        <input type="hidden" id="editMenuId">
+        <div class="form-grid">
+          <label>
+            Nama Menu *
+            <input id="menuName" type="text" placeholder="Contoh: Nasi Goreng Rempah">
+          </label>
+          <label>
+            Harga Jual (Rp) *
+            <input id="menuPrice" type="number" min="0" placeholder="22000">
+          </label>
+          <label>
+            Kategori
+            <select id="menuCategory">
+              <option value="Best Seller">Best Seller</option>
+              <option value="Makanan Utama">Makanan Utama</option>
+              <option value="Camilan & Minuman">Camilan & Minuman</option>
+            </select>
+          </label>
+          <label>
+            Badge & Ikon
+            <input id="menuBadge" type="text" placeholder="Best Seller" value="Best Seller">
+          </label>
+          <label>
+            Emoji / Ikon
+            <input id="menuIcon" type="text" placeholder="🍛" value="🍛">
+          </label>
+          <label class="wide">
+            Deskripsi Menu
+            <input id="menuDesc" type="text" placeholder="Deskripsi singkat cita rasa & porsi">
+          </label>
+        </div>
+        <div class="btn-row">
+          <button id="saveMenuBtn" class="primary" type="button">Simpan & Sinkronkan Menu</button>
+          <button id="cancelEditBtn" class="outline hidden" type="button">Batal Edit</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Daftar Menu Aktif & Nonaktif</h2>
+        <div id="ownerMenuList"></div>
+      </div>
+    </section>
+
+    <section id="hppTab" class="panel">
+      <div class="card">
+        <h2>Kalkulator HPP</h2>
+        <p class="muted">Hitung modal bahan, biaya tambahan, HPP per porsi, dan saran harga jual.</p>
+        <div id="ingredientsList"></div>
+        <button id="addIngredientBtn" class="outline" type="button">+ Tambah Bahan</button>
+        <div class="form-grid" style="margin-top:12px;">
+          <label>Jumlah Porsi<input id="portion" type="number" min="1" value="10"></label>
+          <label>Biaya Tambahan (Rp)<input id="extraCost" type="number" min="0" value="0"></label>
+          <label>Target Margin (%)<input id="margin" type="number" min="0" value="40"></label>
+        </div>
+        <div class="btn-row">
+          <button id="calculateHppBtn" class="primary" type="button">Hitung HPP</button>
+        </div>
+        <div id="hppResult" class="result hidden"></div>
+      </div>
+    </section>
+
+    <section id="syncTab" class="panel">
+      <div class="card">
+        <h2>Kode Sinkronisasi Toko</h2>
+        <p class="muted">Gunakan Kode Sinkronisasi yang sama persis di APK Pemilik dan APK Customer agar katalog menu dan laporan pesanan selalu sinkron.</p>
+        <label style="margin-top:10px;">
+          Kode Sinkronisasi Toko
+          <input id="ownerSyncCodeInput" type="text" placeholder="hitung-dapur-utama">
+        </label>
+        <div class="btn-row">
+          <button id="saveOwnerSyncBtn" class="primary" type="button">Simpan & Sinkronkan Sekarang</button>
+          <button id="clearOrdersBtn" class="danger" type="button">Bersihkan Riwayat Pesanan</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <script src="app.js"></script>
+</body>
+</html>
