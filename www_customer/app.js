@@ -151,12 +151,23 @@ function renderShopHeader() {
   $('syncStatusText').textContent = 'Mode Kode Teks Lokal: tempel kode menu (HDM1:) atau kirim laporan WA berisi kode (HDO1:).';
 }
 
-function importMenuFromCode() {
-  const raw = prompt('Tempel kode menu dari Pemilik (diawali HDM1:):');
-  if (raw === null) return;
+function applyImportedMenuText(raw) {
+  if (!raw || !raw.trim()) {
+    notify('Tempel kode menu terlebih dahulu');
+    return false;
+  }
   try {
     const { data } = fromCompactCode(raw, 'HDM1');
-    if (data && data.shop && typeof data.shop === 'object') {
+    if (data && data.s && typeof data.s === 'object') {
+      settings = {
+        ownerWa: data.s.w || settings.ownerWa,
+        shopName: data.s.n || settings.shopName,
+        shopAddress: data.s.a !== undefined ? data.s.a : settings.shopAddress,
+        syncCode: settings.syncCode
+      };
+      saveJson('hdc_settings', settings);
+      renderShopHeader();
+    } else if (data && data.shop && typeof data.shop === 'object') {
       settings = {
         ownerWa: data.shop.ownerWa || settings.ownerWa,
         shopName: data.shop.shopName || settings.shopName,
@@ -166,15 +177,71 @@ function importMenuFromCode() {
       saveJson('hdc_settings', settings);
       renderShopHeader();
     }
-    if (Array.isArray(data && data.menus) && data.menus.length > 0) {
-      menus = data.menus;
+
+    const rawMenus = Array.isArray(data && data.m) ? data.m : (Array.isArray(data && data.menus) ? data.menus : []);
+    if (rawMenus.length > 0) {
+      menus = rawMenus.map((item, idx) => ({
+        id: item.id || ('m-' + (idx + 1)),
+        name: item.name || item.n || 'Menu',
+        price: Number(item.price ?? item.p) || 0,
+        category: item.category || item.c || 'Best Seller',
+        badge: item.badge || item.b || item.category || item.c || 'Pilihan',
+        badgeGreen: item.badgeGreen !== undefined ? item.badgeGreen : String(item.badge || item.b || '').toLowerCase() !== 'best seller',
+        icon: item.icon || item.i || '🍽️',
+        desc: item.desc || item.d || '',
+        available: item.available !== false && item.av !== false
+      }));
       saveJson('hdc_menus', menus);
       renderMenus();
     }
-    notify('Katalog menu & info toko berhasil diperbarui dari kode');
+    notify('Katalog menu & info toko berhasil diperbarui');
+    return true;
   } catch (err) {
     notify(err.message || 'Kode menu tidak valid');
+    return false;
   }
+}
+
+function ensureMenuImportModal() {
+  let modal = $('importMenuModal');
+  if (modal) return modal;
+
+  modal = document.createElement('div');
+  modal.id = 'importMenuModal';
+  modal.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.55);display:none;align-items:center;justify-content:center;padding:16px;z-index:9999;';
+  modal.innerHTML = `
+    <div style="background:#fff;color:#111;width:100%;max-width:440px;border-radius:14px;padding:16px;box-shadow:0 12px 32px rgba(0,0,0,.25);">
+      <div style="font-weight:700;font-size:16px;margin-bottom:6px;">Tempel Kode Menu (HDM1:)</div>
+      <div style="font-size:13px;color:#555;margin-bottom:10px;">Tempel kode dari Pemilik lalu tekan Terapkan.</div>
+      <textarea id="importMenuTextarea" rows="5" placeholder="HDM1:..." style="width:100%;box-sizing:border-box;padding:10px;border:1px solid #ccc;border-radius:8px;font-size:13px;resize:vertical;max-height:140px;"></textarea>
+      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px;">
+        <button id="cancelImportMenuBtn" type="button" style="padding:10px 14px;border-radius:8px;border:1px solid #ccc;background:#f5f5f5;color:#111;cursor:pointer;">Batal</button>
+        <button id="confirmImportMenuBtn" type="button" style="padding:10px 16px;border-radius:8px;border:none;background:#156f46;color:#fff;font-weight:600;cursor:pointer;">Terapkan</button>
+      </div>
+    </div>
+  `;
+  document.body.appendChild(modal);
+
+  $('cancelImportMenuBtn').onclick = () => {
+    modal.style.display = 'none';
+  };
+
+  $('confirmImportMenuBtn').onclick = () => {
+    const ok = applyImportedMenuText($('importMenuTextarea').value);
+    if (ok) {
+      $('importMenuTextarea').value = '';
+      modal.style.display = 'none';
+    }
+  };
+
+  return modal;
+}
+
+function importMenuFromCode() {
+  const modal = ensureMenuImportModal();
+  $('importMenuTextarea').value = '';
+  modal.style.display = 'flex';
+  setTimeout(() => $('importMenuTextarea').focus(), 50);
 }
 
 function renderMenus() {
