@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#145b43">
+  <title>Hitung Dapur Order — Katalog Eksklusif & Pesanan</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="hero-header">
+    <div class="hero-inner">
+      <div class="brand-row">
+        <div class="brand-badge">HD</div>
+        <div>
+          <span class="eyebrow">KOLEKSI DAPUR EKSKLUSIF • PESAN & ANTAR</span>
+          <h1>Hitung Dapur Order</h1>
+        </div>
+      </div>
+      <div class="header-actions">
+        <button id="syncNowBtn" class="pill-btn ghost" type="button">🔄 Sinkron Menu</button>
+        <button id="openWaSettingsBtn" class="pill-btn ghost" type="button">Atur WA & Sync</button>
+        <button id="openHistoryBtn" class="pill-btn solid" type="button">
+          Pesanan Saya <span id="historyCount" class="count-chip">0</span>
+        </button>
+      </div>
+    </div>
+
+    <div class="hero-banner">
+      <div>
+        <h2>Hidangan hangat pilihan, disiapkan segar & diantar tepat ke tujuan.</h2>
+        <p id="syncStatusText">Menu & pesanan siap disinkronkan dengan Mode Pemilik serta dikirim ke WhatsApp.</p>
+      </div>
+      <div class="promo-tag">
+        <span>LAYANAN CEPAT</span>
+        <strong>Pesan • Konfirmasi • Antar</strong>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="toolbar" aria-label="Filter dan Pencarian Menu">
+      <div class="categories" id="categoryTabs">
+        <button class="cat-btn active" type="button" data-cat="Semua">Semua Menu</button>
+        <button class="cat-btn" type="button" data-cat="Best Seller">Best Seller</button>
+        <button class="cat-btn" type="button" data-cat="Makanan Utama">Makanan Utama</button>
+        <button class="cat-btn" type="button" data-cat="Camilan & Minuman">Camilan & Minuman</button>
+      </div>
+      <input id="searchMenu" class="search-input" type="search" placeholder="Cari nama menu atau rasa...">
+    </section>
+
+    <section aria-label="Katalog Menu">
+      <div id="menuGrid" class="menu-grid"></div>
+    </section>
+
+    <section class="order-section" id="orderSection" aria-label="Keranjang dan Form Pesanan">
+      <div class="order-card">
+        <div class="section-head">
+          <div>
+            <h3>Keranjang Pesanan</h3>
+            <p class="muted">Atur jumlah menu, data penerima, dan alamat pengantaran.</p>
+          </div>
+          <button id="clearCartBtn" class="link-danger" type="button">Kosongkan</button>
+        </div>
+
+        <div id="cartList" class="cart-list"></div>
+
+        <div class="delivery-toggle" role="group" aria-label="Metode Penerimaan Pesanan">
+          <button type="button" class="mode-btn active" data-mode="Antar ke Alamat">🛵 Antar ke Alamat</button>
+          <button type="button" class="mode-btn" data-mode="Ambil di Tempat">🏪 Ambil di Tempat</button>
+        </div>
+
+        <div class="form-grid">
+          <label>
+            Nama Pelanggan *
+            <input id="custName" type="text" placeholder="Contoh: Rina Wijaya">
+          </label>
+          <label>
+            Nomor WhatsApp Pelanggan *
+            <input id="custPhone" type="tel" inputmode="tel" placeholder="0812xxxxxxxx">
+          </label>
+          <label id="addressFieldWrap" class="full-col">
+            Alamat Lengkap Pengantaran & Patokan *
+            <input id="custAddress" type="text" placeholder="Jl. Melati No. 12, pagar hitam dekat minimarket...">
+          </label>
+          <label class="full-col">
+            Catatan untuk Dapur / Kurir
+            <input id="custNote" type="text" placeholder="Contoh: sambal dipisah, tidak terlalu pedas, bel dulu saat tiba">
+          </label>
+        </div>
+
+        <div class="summary-box">
+          <div class="summary-row">
+            <span>Total Item</span>
+            <strong id="totalQtyText">0 porsi/item</strong>
+          </div>
+          <div class="summary-row">
+            <span>Metode</span>
+            <span id="modeText">Antar ke Alamat</span>
+          </div>
+          <div class="summary-row">
+            <span>Total Pembayaran</span>
+            <strong id="subtotalText">Rp 0</strong>
+          </div>
+        </div>
+
+        <div class="action-stack">
+          <button id="sendWaOrderBtn" class="btn-primary" type="button">📲 Kirim Laporan Pesanan ke WA Pemilik</button>
+          <button id="saveLocalOrderBtn" class="btn-secondary" type="button">📋 Catat Pesanan & Sinkronkan</button>
+        </div>
+      </div>
+    </section>
+
+    <section id="historySection" class="history-card hidden" aria-label="Riwayat Pesanan">
+      <div class="section-head">
+        <div>
+          <h3>Riwayat & Status Pesanan Saya</h3>
+          <p class="muted">Pantau status pesanan terbaru dari pemilik serta kirim ulang laporan jika diperlukan.</p>
+        </div>
+        <button id="closeHistoryBtn" class="pill-btn ghost-dark" type="button">Tutup</button>
+      </div>
+      <div id="historyList" class="history-list"></div>
+    </section>
+  </main>
+
+  <div id="waModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="waModalTitle">
+    <div class="modal-box">
+      <h3 id="waModalTitle">Pengaturan WhatsApp & Sinkronisasi</h3>
+      <p class="muted">Atur nomor WA pemilik (awali 62) dan sinkronisasi kode toko agar menu & pesanan selaras antara Customer dan Pemilik.</p>
+      <label style="margin-top:12px;">
+        Nomor WhatsApp Pemilik
+        <input id="ownerWaInput" type="tel" inputmode="tel" placeholder="6281234567890">
+      </label>
+      <label style="margin-top:10px;">
+        Nama Usaha / Dapur
+        <input id="shopNameInput" type="text" placeholder="Hitung Dapur">
+      </label>
+      <label style="margin-top:10px;">
+        Kode Sinkronisasi Toko (Samakan dengan APK Pemilik)
+        <input id="syncCodeInput" type="text" placeholder="contoh: hitungdapur-rina">
+      </label>
+      <div class="modal-actions">
+        <button id="saveWaSettingsBtn" class="btn-primary" type="button">Simpan Pengaturan</button>
+        <button id="closeWaModalBtn" class="btn-secondary" type="button">Batal</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <script src="app.js"></script>
+</body>
+</html>

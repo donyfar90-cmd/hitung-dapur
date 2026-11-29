@@ -151,7 +151,8 @@ async function pullRemoteState(silent = false) {
 async function pushRemoteOrders() {
   try {
     await fetch(SYNC_ENDPOINT + getSyncKey('orders'), {
-      method: 'PUT', headers: { 'Content-Type': 'application/json' },
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(orders)
     });
     $('syncStatusText').textContent = `Pesanan tersinkron ke Pemilik • ${new Date().toLocaleTimeString('id-ID')}`;
@@ -174,7 +175,22 @@ function renderMenus() {
     return;
   }
 
-  $('menuGrid').innerHTML = filtered.map(m => ` <article class="exclusive-card"> <div> <div class="card-top"> <div class="dish-icon">${esc(m.icon || '🍽️')}</div> <span class="badge ${m.badgeGreen ? 'green' : ''}">${esc(m.badge || m.category || 'Pilihan')}</span> </div> <h3 class="dish-title">${esc(m.name)}</h3> <p class="dish-desc">${esc(m.desc || '')}</p> </div> <div class="card-bottom"> <span class="price-tag">${rupiah(m.price)}</span> <button class="add-btn" type="button" data-id="${esc(m.id)}">+ Pesan</button> </div> </article> `).join('');
+  $('menuGrid').innerHTML = filtered.map(m => `
+    <article class="exclusive-card">
+      <div>
+        <div class="card-top">
+          <div class="dish-icon">${esc(m.icon || '🍽️')}</div>
+          <span class="badge ${m.badgeGreen ? 'green' : ''}">${esc(m.badge || m.category || 'Pilihan')}</span>
+        </div>
+        <h3 class="dish-title">${esc(m.name)}</h3>
+        <p class="dish-desc">${esc(m.desc || '')}</p>
+      </div>
+      <div class="card-bottom">
+        <span class="price-tag">${rupiah(m.price)}</span>
+        <button class="add-btn" type="button" data-id="${esc(m.id)}">+ Pesan</button>
+      </div>
+    </article>
+  `).join('');
 
   document.querySelectorAll('.add-btn').forEach(btn => {
     btn.onclick = () => {
@@ -198,7 +214,19 @@ function renderCart() {
     return;
   }
 
-  box.innerHTML = cart.map(item => ` <div class="cart-item"> <div> <strong>${esc(item.name)}</strong> <div class="muted">${rupiah(item.price)} × ${item.qty} = <b>${rupiah(item.price * item.qty)}</b></div> </div> <div class="qty-group"> <button class="qty-btn dec" type="button" data-id="${esc(item.id)}">−</button> <span><b>${item.qty}</b></span> <button class="qty-btn inc" type="button" data-id="${esc(item.id)}">+</button> </div> </div> `).join('');
+  box.innerHTML = cart.map(item => `
+    <div class="cart-item">
+      <div>
+        <strong>${esc(item.name)}</strong>
+        <div class="muted">${rupiah(item.price)} × ${item.qty} = <b>${rupiah(item.price * item.qty)}</b></div>
+      </div>
+      <div class="qty-group">
+        <button class="qty-btn dec" type="button" data-id="${esc(item.id)}">−</button>
+        <span><b>${item.qty}</b></span>
+        <button class="qty-btn inc" type="button" data-id="${esc(item.id)}">+</button>
+      </div>
+    </div>
+  `).join('');
 
   box.querySelectorAll('.dec').forEach(b => {
     b.onclick = () => {
@@ -242,7 +270,8 @@ function buildOrderReport(order) {
     ``,
     `Mohon konfirmasi pesanan agar bisa segera diproses & diantar.`
   ].filter(Boolean);
-  return lines.join(' ');
+  return lines.join('
+');
 }
 
 function createOrderRecord() {
@@ -302,7 +331,126 @@ function renderHistory() {
     return;
   }
 
-  box.innerHTML = orders.map(o => ` <div class="history-item"> <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;"> <strong>#${esc(o.code)} • ${esc(o.customerName)} (${esc(o.customerPhone)})</strong> <span class="status-pill">${esc(o.status || 'Baru Masuk')}</span> </div> <div class="muted">${new Date(o.createdAt).toLocaleString('id-ID')} • <b>${esc(o.deliveryMode)}</b></div> ${o.address ? `<div class="muted">Alamat: ${esc(o.address)}</div>` : ''} <div style="margin:8px 0;font-size:14px;"> ${o.items.map(i => `${esc(i.name)} (${i.qty}x)`).join(', ')} </div>
+  box.innerHTML = orders.map(o => `
+    <div class="history-item">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+        <strong>#${esc(o.code)} • ${esc(o.customerName)} (${esc(o.customerPhone)})</strong>
+        <span class="status-pill">${esc(o.status || 'Baru Masuk')}</span>
+      </div>
+      <div class="muted">${new Date(o.createdAt).toLocaleString('id-ID')} • <b>${esc(o.deliveryMode)}</b></div>
+      ${o.address ? `<div class="muted">Alamat: ${esc(o.address)}</div>` : ''}
+      <div style="margin:8px 0;font-size:14px;">
+        ${o.items.map(i => `${esc(i.name)} (${i.qty}x)`).join(', ')}
+      </div>
       ${o.note ? `<div class="muted">Catatan: ${esc(o.note)}</div>` : ''}
       <div style="margin-top:6px;"><strong>Total: ${rupiah(o.total)}</strong></div>
-      <div class="history-actions"> <button class="pill-btn solid resend-wa" type="button" style="border:1px solid var(--line);" data-id="${esc(o.id)}">📲 Kirim ke WA Pemilik</button> </div> </div> `).join(''); box.querySelectorAll('.resend-wa').forEach(btn => { btn.onclick = () => { const ord = orders.find(x => x.id === btn.dataset.id); if (ord) openWhatsAppReport(ord); }; }); } function openWhatsAppReport(order) { const cleanWa = (settings.ownerWa || '').replace(/[^0-9]/g, ''); if (!cleanWa) { notify('Nomor WA pemilik belum diatur. Klik "Atur WA & Sync".'); $('waModal').classList.remove('hidden'); return; } const text = encodeURIComponent(buildOrderReport(order)); const url = `https://wa.me/${cleanWa}?text=${text}`; window.open(url, '_blank'); } document.querySelectorAll('.cat-btn').forEach(btn => { btn.onclick = () => { document.querySelectorAll('.cat-btn').forEach(b => b.classList.remove('active')); btn.classList.add('active'); activeCategory = btn.dataset.cat; renderMenus(); }; }); document.querySelectorAll('.mode-btn').forEach(btn => { btn.onclick = () => { document.querySelectorAll('.mode-btn').forEach(b => b.classList.remove('active')); btn.classList.add('active'); deliveryMode = btn.dataset.mode; $('modeText').textContent = deliveryMode; $('addressFieldWrap').classList.toggle('hidden', deliveryMode === 'Ambil di Tempat'); }; }); $('searchMenu').addEventListener('input', renderMenus); $('syncNowBtn').onclick = () => pullRemoteState(false); $('clearCartBtn').onclick = () => { cart = []; renderCart(); notify('Keranjang dikosongkan'); }; $('sendWaOrderBtn').onclick = () => { const ord = createOrderRecord(); if (!ord) return; notify(`Laporan #${ord.code} disinkronkan & siap dikirim ke WA`); openWhatsAppReport(ord); }; $('saveLocalOrderBtn').onclick = () => { const ord = createOrderRecord(); if (!ord) return; $('historySection').classList.remove('hidden'); $('historySection').scrollIntoView({ behavior: 'smooth' }); notify(`Pesanan #${ord.code} dicatat & disinkronkan ke Pemilik`); }; $('openHistoryBtn').onclick = () => { pullRemoteState(true); renderHistory(); $('historySection').classList.toggle('hidden'); if (!$('historySection').classList.contains('hidden')) { $('historySection').scrollIntoView({ behavior: 'smooth' }); } }; $('closeHistoryBtn').onclick = () => $('historySection').classList.add('hidden'); $('openWaSettingsBtn').onclick = () => { $('ownerWaInput').value = settings.ownerWa || ''; $('shopNameInput').value = settings.shopName || 'Hitung Dapur'; $('syncCodeInput').value = settings.syncCode || 'hitung-dapur-utama'; $('waModal').classList.remove('hidden'); }; $('closeWaModalBtn').onclick = () => $('waModal').classList.add('hidden'); $('saveWaSettingsBtn').onclick = () => { const wa = $('ownerWaInput').value.replace(/[^0-9]/g, ''); const shop = $('shopNameInput').value.trim() || 'Hitung Dapur'; const syncCode = ($('syncCodeInput').value.trim() || 'hitung-dapur-utama').replace(/[^a-zA-Z0-9_-]/g, '_'); if (wa.length < 8) { notify('Masukkan nomor WhatsApp pemilik yang valid (contoh: 6281234567890)'); return; } settings = { ownerWa: wa, shopName: shop, syncCode }; saveJson('hdc_settings', settings); $('waModal').classList.add('hidden'); notify('Pengaturan disimpan, menyinkronkan data...'); pullRemoteState(true); }; renderMenus(); renderCart(); updateHistoryBadge(); renderHistory(); pullRemoteState(true); setInterval(() => pullRemoteState(true), 25000);
+      <div class="history-actions">
+        <button class="pill-btn solid resend-wa" type="button" style="border:1px solid var(--line);" data-id="${esc(o.id)}">📲 Kirim ke WA Pemilik</button>
+      </div>
+    </div>
+  `).join('');
+
+  box.querySelectorAll('.resend-wa').forEach(btn => {
+    btn.onclick = () => {
+      const ord = orders.find(x => x.id === btn.dataset.id);
+      if (ord) openWhatsAppReport(ord);
+    };
+  });
+}
+
+function openWhatsAppReport(order) {
+  const cleanWa = (settings.ownerWa || '').replace(/[^0-9]/g, '');
+  if (!cleanWa) {
+    notify('Nomor WA pemilik belum diatur. Klik "Atur WA & Sync".');
+    $('waModal').classList.remove('hidden');
+    return;
+  }
+  const text = encodeURIComponent(buildOrderReport(order));
+  const url = `https://wa.me/${cleanWa}?text=${text}`;
+  window.open(url, '_blank');
+}
+
+document.querySelectorAll('.cat-btn').forEach(btn => {
+  btn.onclick = () => {
+    document.querySelectorAll('.cat-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    activeCategory = btn.dataset.cat;
+    renderMenus();
+  };
+});
+
+document.querySelectorAll('.mode-btn').forEach(btn => {
+  btn.onclick = () => {
+    document.querySelectorAll('.mode-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    deliveryMode = btn.dataset.mode;
+    $('modeText').textContent = deliveryMode;
+    $('addressFieldWrap').classList.toggle('hidden', deliveryMode === 'Ambil di Tempat');
+  };
+});
+
+$('searchMenu').addEventListener('input', renderMenus);
+$('syncNowBtn').onclick = () => pullRemoteState(false);
+
+$('clearCartBtn').onclick = () => {
+  cart = [];
+  renderCart();
+  notify('Keranjang dikosongkan');
+};
+
+$('sendWaOrderBtn').onclick = () => {
+  const ord = createOrderRecord();
+  if (!ord) return;
+  notify(`Laporan #${ord.code} disinkronkan & siap dikirim ke WA`);
+  openWhatsAppReport(ord);
+};
+
+$('saveLocalOrderBtn').onclick = () => {
+  const ord = createOrderRecord();
+  if (!ord) return;
+  $('historySection').classList.remove('hidden');
+  $('historySection').scrollIntoView({ behavior: 'smooth' });
+  notify(`Pesanan #${ord.code} dicatat & disinkronkan ke Pemilik`);
+};
+
+$('openHistoryBtn').onclick = () => {
+  pullRemoteState(true);
+  renderHistory();
+  $('historySection').classList.toggle('hidden');
+  if (!$('historySection').classList.contains('hidden')) {
+    $('historySection').scrollIntoView({ behavior: 'smooth' });
+  }
+};
+
+$('closeHistoryBtn').onclick = () => $('historySection').classList.add('hidden');
+
+$('openWaSettingsBtn').onclick = () => {
+  $('ownerWaInput').value = settings.ownerWa || '';
+  $('shopNameInput').value = settings.shopName || 'Hitung Dapur';
+  $('syncCodeInput').value = settings.syncCode || 'hitung-dapur-utama';
+  $('waModal').classList.remove('hidden');
+};
+
+$('closeWaModalBtn').onclick = () => $('waModal').classList.add('hidden');
+
+$('saveWaSettingsBtn').onclick = () => {
+  const wa = $('ownerWaInput').value.replace(/[^0-9]/g, '');
+  const shop = $('shopNameInput').value.trim() || 'Hitung Dapur';
+  const syncCode = ($('syncCodeInput').value.trim() || 'hitung-dapur-utama').replace(/[^a-zA-Z0-9_-]/g, '_');
+  if (wa.length < 8) {
+    notify('Masukkan nomor WhatsApp pemilik yang valid (contoh: 6281234567890)');
+    return;
+  }
+  settings = { ownerWa: wa, shopName: shop, syncCode };
+  saveJson('hdc_settings', settings);
+  $('waModal').classList.add('hidden');
+  notify('Pengaturan disimpan, menyinkronkan data...');
+  pullRemoteState(true);
+};
+
+renderMenus();
+renderCart();
+updateHistoryBadge();
+renderHistory();
+pullRemoteState(true);
+setInterval(() => pullRemoteState(true), 25000);
