@@ -148,7 +148,7 @@ function renderShopHeader() {
   const addr = settings.shopAddress || '';
   $('headerShopTitle').textContent = `${name} Order`;
   $('headerShopAddress').textContent = addr ? `📍 ${addr}` : 'Katalog & Pemesanan';
-  $('syncStatusText').textContent = 'Mode Kode Teks Lokal: tempel kode menu (HDM1:) atau salin kode pesanan (HDO1:).';
+  $('syncStatusText').textContent = 'Mode Kode Teks Lokal: tempel kode menu (HDM1:) atau kirim laporan WA berisi kode (HDO1:).';
 }
 
 function importMenuFromCode() {
@@ -268,7 +268,25 @@ function renderCart() {
   $('totalQtyText').textContent = `${totalQty} porsi/item`;
 }
 
+function encodeOrderCompact(order) {
+  const compactPayload = {
+    id: order.id,
+    c: order.code,
+    n: order.customerName,
+    p: order.customerPhone,
+    m: order.deliveryMode,
+    a: order.address || '',
+    nt: order.note || '',
+    i: (order.items || []).map(x => ({ n: x.name, p: x.price, q: x.qty })),
+    t: order.total,
+    s: order.status || 'Baru Masuk',
+    d: order.createdAt
+  };
+  return toCompactCode('HDO1', compactPayload);
+}
+
 function buildOrderReport(order) {
+  const orderCode = encodeOrderCompact(order);
   const lines = [
     `*LAPORAN PESANAN BARU — ${order.shopName || 'Hitung Dapur'}*`,
     order.shopAddress ? `Alamat Toko: ${order.shopAddress}` : null,
@@ -285,7 +303,10 @@ function buildOrderReport(order) {
     `*Total Tagihan: ${rupiah(order.total)}*`,
     `Catatan: ${order.note || '-'}`,
     ``,
-    `Mohon konfirmasi pesanan agar bisa segera diproses & diantar.`
+    `Mohon konfirmasi pesanan agar bisa segera diproses & diantar.`,
+    ``,
+    `Kode Input Owner:`,
+    orderCode
   ].filter(Boolean);
   return lines.join('\n');
 }
@@ -342,7 +363,7 @@ function updateHistoryBadge() {
 }
 
 function copyOrderCode(order) {
-  const code = toCompactCode('HDO1', order);
+  const code = encodeOrderCompact(order);
   copyTextSafe(code, `Kode pesanan #${order.code} (HDO1:) disalin!`);
 }
 
