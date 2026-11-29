@@ -14,7 +14,8 @@
         <div class="brand-badge">HD</div>
         <div>
           <span class="eyebrow">KOLEKSI DAPUR EKSKLUSIF • PESAN & ANTAR</span>
-          <h1>Hitung Dapur Order</h1>
+          <h1 id="headerShopTitle">Hitung Dapur Order</h1>
+          <small id="headerShopAddress" class="header-sub"></small>
         </div>
       </div>
       <div class="header-actions">
@@ -29,7 +30,7 @@
     <div class="hero-banner">
       <div>
         <h2>Hidangan hangat pilihan, disiapkan segar & diantar tepat ke tujuan.</h2>
-        <p id="syncStatusText">Menu & pesanan siap disinkronkan dengan Mode Pemilik serta dikirim ke WhatsApp.</p>
+        <p id="syncStatusText">Siap menyinkronkan katalog menu, info toko & status pesanan dengan Pemilik.</p>
       </div>
       <div class="promo-tag">
         <span>LAYANAN CEPAT</span>
@@ -126,21 +127,25 @@
   <div id="waModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="waModalTitle">
     <div class="modal-box">
       <h3 id="waModalTitle">Pengaturan WhatsApp & Sinkronisasi</h3>
-      <p class="muted">Atur nomor WA pemilik (awali 62) dan sinkronisasi kode toko agar menu & pesanan selaras antara Customer dan Pemilik.</p>
+      <p class="muted">Atur nomor WA pemilik (awali 62), nama toko, alamat toko, dan Kode Sinkronisasi Toko yang sama dengan APK Pemilik.</p>
       <label style="margin-top:12px;">
         Nomor WhatsApp Pemilik
         <input id="ownerWaInput" type="tel" inputmode="tel" placeholder="6281234567890">
       </label>
       <label style="margin-top:10px;">
-        Nama Usaha / Dapur
+        Nama Toko / Usaha
         <input id="shopNameInput" type="text" placeholder="Hitung Dapur">
       </label>
       <label style="margin-top:10px;">
+        Alamat Toko
+        <input id="shopAddressInput" type="text" placeholder="Jl. Contoh No. 1, Kota">
+      </label>
+      <label style="margin-top:10px;">
         Kode Sinkronisasi Toko (Samakan dengan APK Pemilik)
-        <input id="syncCodeInput" type="text" placeholder="contoh: hitungdapur-rina">
+        <input id="syncCodeInput" type="text" placeholder="hitung-dapur-utama">
       </label>
       <div class="modal-actions">
-        <button id="saveWaSettingsBtn" class="btn-primary" type="button">Simpan Pengaturan</button>
+        <button id="saveWaSettingsBtn" class="btn-primary" type="button">Simpan & Sinkronkan</button>
         <button id="closeWaModalBtn" class="btn-secondary" type="button">Batal</button>
       </div>
     </div>

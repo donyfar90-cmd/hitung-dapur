@@ -4,7 +4,67 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
 }[c]));
 
-const SYNC_ENDPOINT = 'https://kvdb.io/api/v1/buckets/hitungdapur_sync_v1/keys/';
+function sanitizeSyncCode(raw) {
+  const cleaned = String(raw || 'hitung-dapur-utama').trim().replace(/[^a-zA-Z0-9_-]/g, '_');
+  return cleaned || 'hitung-dapur-utama';
+}
+
+function getSyncKey(code, suffix) {
+  return encodeURIComponent(`${sanitizeSyncCode(code)}_${suffix}`);
+}
+
+async function fetchRemoteJson(code, suffix) {
+  const key = getSyncKey(code, suffix);
+  const kvdbUrl = `https://kvdb.io/api/v1/buckets/hitungdapur_sync_v1/keys/${key}?_t=${Date.now()}`;
+  try {
+    const res = await fetch(kvdbUrl, { cache: 'no-store' });
+    if (res.ok) {
+      const txt = await res.text();
+      if (txt && txt.trim() !== '') {
+        return JSON.parse(txt);
+      }
+    }
+  } catch {}
+
+  try {
+    const altGet = `https://keyvalue.immanuel.co/api/KeyVal/GetValue/hitungdapur_${key}?_t=${Date.now()}`;
+    const res2 = await fetch(altGet, { cache: 'no-store' });
+    if (res2.ok) {
+      const txt2 = await res2.text();
+      if (txt2 && txt2.trim() !== '' && txt2.trim() !== 'null') {
+        const unquoted = txt2.startsWith('"') && txt2.endsWith('"') ? JSON.parse(txt2) : txt2;
+        return typeof unquoted === 'string' ? JSON.parse(unquoted) : unquoted;
+      }
+    }
+  } catch {}
+
+  return null;
+}
+
+async function pushRemoteJson(code, suffix, payload) {
+  const key = getSyncKey(code, suffix);
+  const serialized = JSON.stringify(payload);
+  let okAny = false;
+
+  try {
+    const res = await fetch(`https://kvdb.io/api/v1/buckets/hitungdapur_sync_v1/keys/${key}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: serialized
+    });
+    if (res.ok) okAny = true;
+  } catch {}
+
+  try {
+    const res2 = await fetch(`https://keyvalue.immanuel.co/api/KeyVal/UpdateValue/hitungdapur_${key}/${encodeURIComponent(serialized)}`, {
+      method: 'POST'
+    });
+    if (res2.ok) okAny = true;
+  } catch {}
+
+  return okAny;
+}
+
 
 const DEFAULT_MENUS = [
   {
@@ -82,8 +142,10 @@ function saveJson(key, val) {
 let settings = loadJson('hdc_settings', {
   ownerWa: '6281234567890',
   shopName: 'Hitung Dapur',
+  shopAddress: 'Jl. Dapur Sehat No. 10',
   syncCode: 'hitung-dapur-utama'
 });
+settings.syncCode = sanitizeSyncCode(settings.syncCode);
 
 let menus = loadJson('hdc_menus', DEFAULT_MENUS);
 if (!Array.isArray(menus) || !menus.length) {
@@ -103,62 +165,97 @@ function notify(msg) {
   el.textContent = msg;
   el.style.display = 'block';
   clearTimeout(notify._t);
-  notify._t = setTimeout(() => { el.style.display = 'none'; }, 2700);
+  notify._t = setTimeout(() => { el.style.display = 'none'; }, 2800);
 }
 
-function getSyncKey(suffix) {
-  const cleanCode = (settings.syncCode || 'hitung-dapur-utama').trim().replace(/[^a-zA-Z0-9_-]/g, '_');
-  return encodeURIComponent(`${cleanCode}_${suffix}`);
+function renderShopHeader() {
+  const name = settings.shopName || 'Hitung Dapur';
+  const addr = settings.shopAddress || '';
+  $('headerShopTitle').textContent = `${name} Order`;
+  $('headerShopAddress').textContent = addr ? `📍 ${addr}` : 'Katalog & Pemesanan';
+}
+
+function mergeOrdersById(remoteList, localList) {
+  const map = new Map();
+  if (Array.isArray(remoteList)) {
+    remoteList.forEach(item => {
+      if (item && item.id) map.set(String(item.id), item);
+    });
+  }
+  if (Array.isArray(localList)) {
+    localList.forEach(item => {
+      if (item && item.id) {
+        const existing = map.get(String(item.id));
+        if (!existing) {
+          map.set(String(item.id), item);
+        } else {
+          const rank = { 'Baru Masuk': 1, 'Diproses': 2, 'Sedang Diantar': 3, 'Selesai': 4 };
+          if ((rank[existing.status] || 0) >= (rank[item.status] || 0)) {
+            map.set(String(item.id), existing);
+          } else {
+            map.set(String(item.id), item);
+          }
+        }
+      }
+    });
+  }
+  return Array.from(map.values()).sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
 }
 
 async function pullRemoteState(silent = false) {
-  try {
-    const [mRes, oRes] = await Promise.all([
-      fetch(SYNC_ENDPOINT + getSyncKey('menus'), { cache: 'no-store' }),
-      fetch(SYNC_ENDPOINT + getSyncKey('orders'), { cache: 'no-store' })
-    ]);
+  const code = sanitizeSyncCode(settings.syncCode);
+  const [remoteMenus, remoteOrders, remoteShop] = await Promise.all([
+    fetchRemoteJson(code, 'menus'),
+    fetchRemoteJson(code, 'orders'),
+    fetchRemoteJson(code, 'shop')
+  ]);
 
-    if (mRes.ok) {
-      const remoteMenus = await mRes.json();
-      if (Array.isArray(remoteMenus) && remoteMenus.length) {
-        menus = remoteMenus;
-        saveJson('hdc_menus', menus);
-        renderMenus();
-      }
-    }
+  let updated = false;
+  if (remoteShop && typeof remoteShop === 'object') {
+    settings = {
+      ownerWa: remoteShop.ownerWa || settings.ownerWa,
+      shopName: remoteShop.shopName || settings.shopName,
+      shopAddress: remoteShop.shopAddress !== undefined ? remoteShop.shopAddress : settings.shopAddress,
+      syncCode: code
+    };
+    saveJson('hdc_settings', settings);
+    renderShopHeader();
+    updated = true;
+  }
 
-    if (oRes.ok) {
-      const remoteOrders = await oRes.json();
-      if (Array.isArray(remoteOrders)) {
-        const byId = new Map();
-        [...remoteOrders, ...orders].forEach(item => {
-          if (item && item.id) byId.set(item.id, item);
-        });
-        orders = Array.from(byId.values()).sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
-        saveJson('hdc_orders', orders);
-        updateHistoryBadge();
-        renderHistory();
-      }
-    }
+  if (Array.isArray(remoteMenus) && remoteMenus.length > 0) {
+    menus = remoteMenus;
+    saveJson('hdc_menus', menus);
+    renderMenus();
+    updated = true;
+  }
 
-    $('syncStatusText').textContent = `Tersinkron dengan Mode Pemilik (Kode: ${settings.syncCode}) • Terakhir cek ${new Date().toLocaleTimeString('id-ID')}`;
-    if (!silent) notify('Menu & status pesanan berhasil disinkronkan');
-  } catch {
-    if (!silent) notify('Mode lokal aktif (sinkronisasi online menunggu koneksi internet)');
+  if (Array.isArray(remoteOrders)) {
+    orders = mergeOrdersById(remoteOrders, orders);
+    saveJson('hdc_orders', orders);
+    updateHistoryBadge();
+    renderHistory();
+    updated = true;
+  }
+
+  const timeStr = new Date().toLocaleTimeString('id-ID');
+  if (updated) {
+    $('syncStatusText').textContent = `Tersinkron dengan Pemilik (Kode: ${code}) • Update ${timeStr}`;
+    if (!silent) notify('Menu, info toko & pesanan berhasil disinkronkan');
+  } else {
+    $('syncStatusText').textContent = `Kode: ${code} • Mode lokal/menunggu data cloud (${timeStr})`;
+    if (!silent) notify('Sinkronisasi selesai');
   }
 }
 
 async function pushRemoteOrders() {
-  try {
-    await fetch(SYNC_ENDPOINT + getSyncKey('orders'), {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(orders)
-    });
-    $('syncStatusText').textContent = `Pesanan tersinkron ke Pemilik • ${new Date().toLocaleTimeString('id-ID')}`;
-  } catch {
-    // Tetap tersimpan di lokal jika offline
-  }
+  const code = sanitizeSyncCode(settings.syncCode);
+  const ok = await pushRemoteJson(code, 'orders', orders);
+  const timeStr = new Date().toLocaleTimeString('id-ID');
+  $('syncStatusText').textContent = ok
+    ? `Pesanan terkirim ke Pemilik (Kode: ${code}) • ${timeStr}`
+    : `Tersimpan lokal (Kode: ${code}) • ${timeStr}`;
+  return ok;
 }
 
 function renderMenus() {
@@ -255,6 +352,7 @@ function renderCart() {
 function buildOrderReport(order) {
   const lines = [
     `*LAPORAN PESANAN BARU — ${order.shopName || 'Hitung Dapur'}*`,
+    order.shopAddress ? `Alamat Toko: ${order.shopAddress}` : null,
     `No. Pesanan: #${order.code}`,
     `Waktu: ${new Date(order.createdAt).toLocaleString('id-ID')}`,
     `Nama Pelanggan: ${order.customerName}`,
@@ -299,6 +397,7 @@ function createOrderRecord() {
     id: Date.now().toString(),
     code: 'HD-' + String(Date.now()).slice(-5),
     shopName: settings.shopName || 'Hitung Dapur',
+    shopAddress: settings.shopAddress || '',
     customerName,
     customerPhone,
     deliveryMode,
@@ -427,6 +526,7 @@ $('closeHistoryBtn').onclick = () => $('historySection').classList.add('hidden')
 $('openWaSettingsBtn').onclick = () => {
   $('ownerWaInput').value = settings.ownerWa || '';
   $('shopNameInput').value = settings.shopName || 'Hitung Dapur';
+  $('shopAddressInput').value = settings.shopAddress || '';
   $('syncCodeInput').value = settings.syncCode || 'hitung-dapur-utama';
   $('waModal').classList.remove('hidden');
 };
@@ -436,21 +536,24 @@ $('closeWaModalBtn').onclick = () => $('waModal').classList.add('hidden');
 $('saveWaSettingsBtn').onclick = () => {
   const wa = $('ownerWaInput').value.replace(/[^0-9]/g, '');
   const shop = $('shopNameInput').value.trim() || 'Hitung Dapur';
-  const syncCode = ($('syncCodeInput').value.trim() || 'hitung-dapur-utama').replace(/[^a-zA-Z0-9_-]/g, '_');
+  const addr = $('shopAddressInput').value.trim();
+  const syncCode = sanitizeSyncCode($('syncCodeInput').value || 'hitung-dapur-utama');
   if (wa.length < 8) {
     notify('Masukkan nomor WhatsApp pemilik yang valid (contoh: 6281234567890)');
     return;
   }
-  settings = { ownerWa: wa, shopName: shop, syncCode };
+  settings = { ownerWa: wa, shopName: shop, shopAddress: addr, syncCode };
   saveJson('hdc_settings', settings);
+  renderShopHeader();
   $('waModal').classList.add('hidden');
-  notify('Pengaturan disimpan, menyinkronkan data...');
-  pullRemoteState(true);
+  notify(`Pengaturan disimpan, menyinkronkan...`);
+  pullRemoteState(false);
 };
 
+renderShopHeader();
 renderMenus();
 renderCart();
 updateHistoryBadge();
 renderHistory();
 pullRemoteState(true);
-setInterval(() => pullRemoteState(true), 25000);
+setInterval(() => pullRemoteState(true), 15000);
