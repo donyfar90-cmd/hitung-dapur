@@ -13,16 +13,27 @@ function getSyncKey(code, suffix) {
   return encodeURIComponent(`${sanitizeSyncCode(code)}_${suffix}`);
 }
 
+function parseLooseJson(rawText) {
+  if (!rawText) return null;
+  const trimmed = rawText.trim();
+  if (!trimmed || trimmed === 'null' || trimmed === 'undefined') return null;
+  let parsed = JSON.parse(trimmed);
+  if (typeof parsed === 'string') {
+    const inner = parsed.trim();
+    if (!inner || inner === 'null') return null;
+    parsed = JSON.parse(inner);
+  }
+  return parsed;
+}
+
 async function fetchRemoteJson(code, suffix) {
   const key = getSyncKey(code, suffix);
   const kvdbUrl = `https://kvdb.io/api/v1/buckets/hitungdapur_sync_v1/keys/${key}?_t=${Date.now()}`;
   try {
     const res = await fetch(kvdbUrl, { cache: 'no-store' });
     if (res.ok) {
-      const txt = await res.text();
-      if (txt && txt.trim() !== '') {
-        return JSON.parse(txt);
-      }
+      const data = parseLooseJson(await res.text());
+      if (data !== null) return data;
     }
   } catch {}
 
@@ -30,11 +41,8 @@ async function fetchRemoteJson(code, suffix) {
     const altGet = `https://keyvalue.immanuel.co/api/KeyVal/GetValue/hitungdapur_${key}?_t=${Date.now()}`;
     const res2 = await fetch(altGet, { cache: 'no-store' });
     if (res2.ok) {
-      const txt2 = await res2.text();
-      if (txt2 && txt2.trim() !== '' && txt2.trim() !== 'null') {
-        const unquoted = txt2.startsWith('"') && txt2.endsWith('"') ? JSON.parse(txt2) : txt2;
-        return typeof unquoted === 'string' ? JSON.parse(unquoted) : unquoted;
-      }
+      const data2 = parseLooseJson(await res2.text());
+      if (data2 !== null) return data2;
     }
   } catch {}
 
@@ -159,7 +167,7 @@ function notify(msg) {
   el.textContent = msg;
   el.style.display = 'block';
   clearTimeout(notify._t);
-  notify._t = setTimeout(() => { el.style.display = 'none'; }, 2600);
+  notify._t = setTimeout(() => { el.style.display = 'none'; }, 2800);
 }
 
 function renderOwnerHeader() {
@@ -182,8 +190,18 @@ function mergeOrdersById(remoteList, localList) {
   }
   if (Array.isArray(localList)) {
     localList.forEach(item => {
-      if (item && item.id && !map.has(String(item.id))) {
-        map.set(String(item.id), item);
+      if (item && item.id) {
+        const existing = map.get(String(item.id));
+        if (!existing) {
+          map.set(String(item.id), item);
+        } else {
+          const rank = { 'Baru Masuk': 1, 'Diproses': 2, 'Sedang Diantar': 3, 'Selesai': 4 };
+          if ((rank[existing.status] || 0) >= (rank[item.status] || 0)) {
+            map.set(String(item.id), existing);
+          } else {
+            map.set(String(item.id), item);
+          }
+        }
       }
     });
   }
@@ -217,10 +235,30 @@ async function pullOrdersSync(silent = false) {
     saveJson('hdo_orders', orders);
     renderOrders();
     $('ownerSyncInfo').textContent = `Kode: ${ownerProfile.syncCode} • Sinkron ${timeStr}`;
-    if (!silent) notify('Pesanan terbaru berhasil ditarik dari Customer');
+    if (!silent) notify('Pesanan terbaru berhasil ditarik');
   } else {
     $('ownerSyncInfo').textContent = `Kode: ${ownerProfile.syncCode} • Cek ${timeStr}`;
-    if (!silent) notify('Belum ada pesanan baru di cloud');
+    if (!silent) notify('Tidak ada data pesanan baru dari cloud');
+  }
+}
+
+function importOrderJson() {
+  const raw = prompt('Tempel kode data pesanan dari Customer:');
+  if (!raw) return;
+  try {
+    const parsed = JSON.parse(raw.trim());
+    const list = Array.isArray(parsed) ? parsed : [parsed];
+    const valid = list.filter(x => x && x.id && x.customerName);
+    if (!valid.length) {
+      notify('Format data pesanan tidak valid');
+      return;
+    }
+    orders = mergeOrdersById(orders, valid);
+    renderOrders();
+    pushOrdersSync();
+    notify(`${valid.length} pesanan berhasil diimpor`);
+  } catch {
+    notify('Gagal membaca data pesanan');
   }
 }
 
@@ -235,8 +273,11 @@ function renderStats() {
 function renderOrders() {
   renderStats();
   const box = $('ordersList');
+  const importBar = `<div class="btn-row" style="margin-top:0;margin-bottom:10px;"><button id="importOrderBtn" class="outline" type="button">+ Impor Kode Pesanan</button></div>`;
+
   if (!orders.length) {
-    box.innerHTML = '<p class="muted">Belum ada pesanan masuk. Klik "Tarik Pesanan" atau tunggu pesanan baru dari pelanggan.</p>';
+    box.innerHTML = `${importBar}<p class="muted">Belum ada pesanan masuk. Klik "Tarik Pesanan" atau gunakan "+ Impor Kode Pesanan".</p>`;
+    $('importOrderBtn').onclick = importOrderJson;
     return;
   }
 
@@ -247,7 +288,7 @@ function renderOrders() {
     'Selesai': 'Baru Masuk'
   };
 
-  box.innerHTML = orders.map(o => `
+  box.innerHTML = importBar + orders.map(o => `
     <div class="order-row">
       <div class="grow">
         <div><strong>#${esc(o.code || o.id)} • ${esc(o.customerName)}</strong> <span class="status-tag">${esc(o.status || 'Baru Masuk')}</span></div>
@@ -263,6 +304,8 @@ function renderOrders() {
       </div>
     </div>
   `).join('');
+
+  $('importOrderBtn').onclick = importOrderJson;
 
   box.querySelectorAll('.advance-status').forEach(btn => {
     btn.onclick = () => {
