@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#145b43"><title>Hitung Dapur</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><div class="logo">HD</div><div><h1>Hitung Dapur</h1><small>Usaha makanan lebih teratur</small></div></div>
+  <button id="roleBtn" class="outline">Mode Pemilik</button>
+</header>
+<main>
+  <section class="welcome"><h2 id="welcomeTitle">Selamat datang!</h2><p id="welcomeText">Pilih menu favorit dan buat pesanan dengan mudah.</p></section>
+  <nav class="tabs" id="tabs">
+    <button class="tab active" data-tab="customer">Menu & Pesan</button>
+    <button class="tab" data-tab="owner">Pemilik</button>
+    <button class="tab" data-tab="hpp">Kalkulator HPP</button>
+    <button class="tab" data-tab="card">Kartu Menu</button>
+  </nav>
+  <section id="customer" class="panel active">
+    <h2>Menu tersedia</h2><div id="publicMenu" class="menu-grid"></div>
+    <div class="card"><h3>Keranjang Pesanan</h3><div id="cartItems"></div><div class="total-line"><span>Total</span><strong id="cartTotal">Rp 0</strong></div>
+      <div class="form-grid"><label>Nama pelanggan<input id="customerName" placeholder="Nama Anda"></label><label>Nomor WhatsApp<input id="customerPhone" inputmode="tel" placeholder="08xxxxxxxxxx"></label><label class="wide">Catatan pesanan<input id="customerNote" placeholder="Contoh: tidak pedas, alamat pengantaran"></label></div>
+      <button id="submitOrder" class="primary full">Kirim Pesanan</button><p class="hint">Pesanan tersimpan pada browser/perangkat ini.</p>
+    </div>
+  </section>
+  <section id="owner" class="panel">
+    <div id="ownerLock" class="card"><h2>Masuk Mode Pemilik</h2><p>Masukkan PIN pemilik untuk mengelola menu dan pesanan.</p><label>PIN<input id="ownerPin" type="password" inputmode="numeric" placeholder="PIN"></label><button id="unlockOwner" class="primary">Masuk</button><p class="hint">PIN awal: 1234 (silakan ubah setelah masuk)</p></div>
+    <div id="ownerContent" class="hidden">
+      <div class="stat-grid"><div class="stat card"><small>Pesanan hari ini</small><strong id="statOrders">0</strong></div><div class="stat card"><small>Penjualan hari ini</small><strong id="statSales">Rp 0</strong></div></div>
+      <div class="card"><h2>Tambah / Edit Menu</h2><input type="hidden" id="editMenuId"><div class="form-grid"><label>Nama menu<input id="menuName" placeholder="Nama makanan"></label><label>Harga jual (Rp)<input id="menuPrice" type="number" min="0" placeholder="15000"></label><label class="wide">Deskripsi<input id="menuDesc" placeholder="Deskripsi menu"></label><label>Stok (kosong = tidak dibatasi)<input id="menuStock" type="number" min="0" placeholder="Tidak dibatasi"></label></div><button id="saveMenu" class="primary">Simpan Menu</button><button id="cancelEdit" class="outline hidden">Batal Edit</button></div>
+      <div class="card"><h2>Daftar Menu</h2><div id="ownerMenuList"></div></div>
+      <div class="card"><h2>Pesanan Masuk</h2><div id="ordersList"></div></div>
+      <div class="card"><h2>Pengaturan</h2><label>Ganti PIN pemilik<input id="newPin" inputmode="numeric" type="password" placeholder="PIN baru"></label><button id="changePin" class="outline">Ganti PIN</button><button id="exportData" class="outline">Unduh Data JSON</button><button id="clearData" class="danger">Hapus semua data aplikasi</button></div>
+    </div>
+  </section>
+  <section id="hpp" class="panel">
+    <div class="card"><h2>Kalkulator HPP</h2><p class="hint">Masukkan harga bahan dan jumlah yang digunakan untuk resep.</p><div id="ingredients"></div><button id="addIngredient" class="outline">+ Tambah bahan</button>
+    <div class="form-grid"><label>Jumlah porsi<input id="portion" type="number" min="1" value="10"></label><label>Biaya tambahan (Rp)<input id="extraCost" type="number" min="0" value="0"></label><label>Margin (%)<input id="margin" type="number" min="0" value="40"></label></div><button id="calculateHpp" class="primary">Hitung HPP</button><div id="hppResult" class="result hidden"></div></div>
+  </section>
+  <section id="card" class="panel">
+    <div class="card"><h2>Generator Kartu Menu</h2><div class="form-grid"><label>Nama menu<input id="cardName" placeholder="Contoh: Nasi Goreng Spesial"></label><label>Harga jual<input id="cardPrice" type="number" placeholder="18000"></label><label class="wide">Deskripsi<input id="cardDesc" placeholder="Menu lezat pilihan"></label></div><div class="theme-row"><button class="outline theme active" data-theme="plain">Netral</button><button class="outline theme" data-theme="warm">Hangat</button><button class="outline theme" data-theme="green">Hijau</button></div><div id="menuCard" class="menu-card plain"><h3 id="cardPreviewName">Nama Menu</h3><p id="cardPreviewDesc">Deskripsi menu</p><strong id="cardPreviewPrice">Rp 0</strong><small>HITUNG DAPUR</small></div><button id="downloadCard" class="primary">Unduh Kartu PNG</button></div>
+  </section>
+</main>
+<footer>Hitung Dapur • Aplikasi UMKM makanan</footer>
+<div id="toast" class="toast"></div>
+<script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script><script src="app.js"></script>
+</body></html>
