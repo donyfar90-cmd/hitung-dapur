@@ -14,10 +14,18 @@ function toCompactCode(prefix, obj) {
   return `${prefix}:${btoa(bin)}`;
 }
 
+function extractHdoToken(rawText) {
+  const match = String(rawText || '').match(/HDO1:[A-Za-z0-9+/=_-]+/);
+  return match ? match[0] : '';
+}
+
 function fromCompactCode(rawText, expectedPrefix) {
-  const clean = String(rawText || '').trim().replace(/\s+/g, '');
+  const extracted = expectedPrefix === 'HDO1'
+    ? (extractHdoToken(rawText) || String(rawText || '').trim())
+    : String(rawText || '').trim();
+  const clean = extracted.replace(/\s+/g, '');
   const idx = clean.indexOf(':');
-  if (idx === -1) throw new Error('Format kode tidak valid');
+  if (idx === -1) throw new Error('Kode HDO1: tidak ditemukan dalam teks');
   const prefix = clean.slice(0, idx);
   const b64 = clean.slice(idx + 1);
   if (!b64 || (expectedPrefix && prefix !== expectedPrefix)) {
@@ -141,7 +149,7 @@ function copyTextSafe(text, msg) {
 
 function renderOwnerHeader() {
   $('ownerShopTitle').textContent = `${ownerProfile.shopName || 'Hitung Dapur'} Pemilik`;
-  $('ownerSyncInfo').textContent = 'Mode Kode Teks Lokal (Tanpa Server Cloud)';
+  $('ownerSyncInfo').textContent = 'Mode Kode Teks Lokal (HDM1: & HDO1:)';
 }
 
 function fillProfileInputs() {
@@ -153,24 +161,28 @@ function fillProfileInputs() {
 
 function normalizeOrderItem(item) {
   if (!item || typeof item !== 'object') return null;
-  const id = String(item.id || item.code || Date.now() + '_' + Math.random().toString(36).slice(2, 6)).trim();
-  const name = item.customerName || item.name || item.nama || '';
-  const items = Array.isArray(item.items) ? item.items : [];
-  const total = Number(item.total) || items.reduce((s, x) => s + (Number(x.price) || 0) * (Number(x.qty) || 1), 0);
+  const rawItems = Array.isArray(item.items) ? item.items : (Array.isArray(item.i) ? item.i : []);
+  const items = rawItems.map(x => ({
+    name: x.name || x.n || 'Menu',
+    price: Number(x.price ?? x.p) || 0,
+    qty: Number(x.qty ?? x.q) || 1
+  }));
+  const id = String(item.id || item.code || item.c || Date.now() + '_' + Math.random().toString(36).slice(2, 6)).trim();
+  const name = item.customerName || item.name || item.n || '';
+  const total = Number(item.total ?? item.t) || items.reduce((s, x) => s + x.price * x.qty, 0);
   if (!name && !items.length && total <= 0) return null;
   return {
-    ...item,
     id,
-    code: item.code || 'HD-' + id.slice(-5),
+    code: item.code || item.c || ('HD-' + id.slice(-5)),
     customerName: name || 'Pelanggan',
-    customerPhone: item.customerPhone || item.phone || '-',
-    deliveryMode: item.deliveryMode || 'Antar ke Alamat',
-    address: item.address || '',
-    note: item.note || '',
+    customerPhone: item.customerPhone || item.phone || item.p || '-',
+    deliveryMode: item.deliveryMode || item.m || 'Antar ke Alamat',
+    address: item.address || item.a || '',
+    note: item.note || item.nt || '',
     items,
     total,
-    status: item.status || 'Baru Masuk',
-    createdAt: item.createdAt || new Date().toISOString()
+    status: item.status || item.s || 'Baru Masuk',
+    createdAt: item.createdAt || item.d || new Date().toISOString()
   };
 }
 
@@ -208,24 +220,70 @@ function exportMenuCode() {
   copyTextSafe(code, 'Kode Menu (HDM1:) disalin! Kirim ke Customer untuk ditempel.');
 }
 
-function importOrderCode() {
-  const raw = prompt('Tempel kode pesanan dari Customer (diawali HDO1:):');
-  if (raw === null) return;
+function applyImportedOrderText(raw) {
+  if (!raw || !raw.trim()) {
+    notify('Tempel laporan WA atau kode pesanan terlebih dahulu');
+    return false;
+  }
   try {
     const { data } = fromCompactCode(raw, 'HDO1');
     const list = Array.isArray(data) ? data : [data];
     const valid = list.map(normalizeOrderItem).filter(Boolean);
     if (!valid.length) {
       notify('Data pesanan dalam kode tidak lengkap');
-      return;
+      return false;
     }
     orders = mergeOrdersById(orders, valid);
     saveJson('hdo_orders', orders);
     renderOrders();
-    notify(`${valid.length} pesanan berhasil masuk dari kode`);
+    notify(`${valid.length} pesanan berhasil masuk dari laporan/kode`);
+    return true;
   } catch (err) {
     notify(err.message || 'Kode pesanan tidak valid');
+    return false;
   }
+}
+
+function ensureImportModal() {
+  let modal = $('importOrderModal');
+  if (modal) return modal;
+
+  modal = document.createElement('div');
+  modal.id = 'importOrderModal';
+  modal.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.55);display:none;align-items:center;justify-content:center;padding:16px;z-index:9999;';
+  modal.innerHTML = `
+    <div style="background:#fff;color:#111;width:100%;max-width:440px;border-radius:14px;padding:16px;box-shadow:0 12px 32px rgba(0,0,0,.25);">
+      <div style="font-weight:700;font-size:16px;margin-bottom:6px;">Tempel Laporan WA atau Kode (HDO1:)</div>
+      <div style="font-size:13px;color:#555;margin-bottom:10px;">Tempel pesan laporan dari Customer lalu tekan Terapkan.</div>
+      <textarea id="importOrderTextarea" rows="6" placeholder="Tempel laporan WA atau HDO1:..." style="width:100%;box-sizing:border-box;padding:10px;border:1px solid #ccc;border-radius:8px;font-size:13px;resize:vertical;max-height:180px;"></textarea>
+      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px;">
+        <button id="cancelImportOrderBtn" type="button" style="padding:10px 14px;border-radius:8px;border:1px solid #ccc;background:#f5f5f5;color:#111;cursor:pointer;">Batal</button>
+        <button id="confirmImportOrderBtn" type="button" style="padding:10px 16px;border-radius:8px;border:none;background:#156f46;color:#fff;font-weight:600;cursor:pointer;">Terapkan</button>
+      </div>
+    </div>
+  `;
+  document.body.appendChild(modal);
+
+  $('cancelImportOrderBtn').onclick = () => {
+    modal.style.display = 'none';
+  };
+
+  $('confirmImportOrderBtn').onclick = () => {
+    const ok = applyImportedOrderText($('importOrderTextarea').value);
+    if (ok) {
+      $('importOrderTextarea').value = '';
+      modal.style.display = 'none';
+    }
+  };
+
+  return modal;
+}
+
+function importOrderCode() {
+  const modal = ensureImportModal();
+  $('importOrderTextarea').value = '';
+  modal.style.display = 'flex';
+  setTimeout(() => $('importOrderTextarea').focus(), 50);
 }
 
 function renderStats() {
@@ -241,13 +299,13 @@ function renderOrders() {
   const box = $('ordersList');
   const actionBar = `
     <div class="btn-row" style="margin-top:0;margin-bottom:10px;">
-      <button id="importOrderBtn" class="primary" type="button">+ Tempel Kode Pesanan (HDO1:)</button>
+      <button id="importOrderBtn" class="primary" type="button">+ Tempel Pesanan / Laporan WA</button>
       <button id="copyMenuCodeBtn2" class="outline" type="button">📋 Salin Kode Menu (HDM1:)</button>
     </div>
   `;
 
   if (!orders.length) {
-    box.innerHTML = `${actionBar}<p class="muted">Belum ada pesanan masuk. Minta pelanggan menyalin kode pesanan lalu klik "+ Tempel Kode Pesanan (HDO1:)".</p>`;
+    box.innerHTML = `${actionBar}<p class="muted">Belum ada pesanan masuk. Klik "+ Tempel Pesanan / Laporan WA" lalu tempel laporan/kode dari Customer.</p>`;
     $('importOrderBtn').onclick = importOrderCode;
     $('copyMenuCodeBtn2').onclick = exportMenuCode;
     return;
