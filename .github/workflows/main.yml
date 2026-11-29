@@ -22,13 +22,18 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Prepare static site files
+        run: |
+          mkdir -p site
+          cp index.html style.css app.js site/
+
       - name: Setup Pages
         uses: actions/configure-pages@v5
 
       - name: Upload website files
         uses: actions/upload-pages-artifact@v3
         with:
-          path: .
+          path: site
 
   deploy:
     environment:

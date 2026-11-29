@@ -10,13 +10,16 @@ on:
       - 'style.css'
       - 'app.js'
       - 'package.json'
-      - 'package-lock.json'
       - 'capacitor.config.json'
       - '.github/workflows/build-apk.yml'
 
+permissions:
+  contents: write
+
 jobs:
-  build:
+  build-apk:
     runs-on: ubuntu-latest
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -24,31 +27,50 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: '20'
 
-      - name: Setup Java
+      - name: Setup Java JDK 17
         uses: actions/setup-java@v4
         with:
-          distribution: temurin
-          java-version: 17
+          distribution: 'temurin'
+          java-version: '17'
 
       - name: Install dependencies
         run: npm install
 
-      - name: Add Android platform and sync
+      - name: Prepare web assets & Android project
         run: |
-          npx cap add android
+          mkdir -p www
+          cp index.html style.css app.js www/
+          if [ ! -d "android" ]; then
+            npx cap add android
+          fi
           npx cap sync android
 
-      - name: Build debug APK
+      - name: Build Debug APK
         run: |
           cd android
           chmod +x gradlew
           ./gradlew assembleDebug
 
-      - name: Upload APK artifact
+      - name: Rename APK
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk hitung-dapur.apk
+
+      - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: Hitung-Dapur-APK
-          path: android/app/build/outputs/apk/debug/app-debug.apk
-          retention-days: 14
+          path: hitung-dapur.apk
+
+      - name: Publish APK to GitHub Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG_NAME="apk-latest"
+          if gh release view "$TAG_NAME" >/dev/null 2>&1; then
+            gh release upload "$TAG_NAME" hitung-dapur.apk --clobber
+          else
+            gh release create "$TAG_NAME" hitung-dapur.apk \
+              --title "Hitung Dapur APK (Latest)" \
+              --notes "Unduh file hitung-dapur.apk untuk memasang aplikasi di perangkat Android."
+          fi
