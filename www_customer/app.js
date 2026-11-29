@@ -13,16 +13,27 @@ function getSyncKey(code, suffix) {
   return encodeURIComponent(`${sanitizeSyncCode(code)}_${suffix}`);
 }
 
+function parseLooseJson(rawText) {
+  if (!rawText) return null;
+  const trimmed = rawText.trim();
+  if (!trimmed || trimmed === 'null' || trimmed === 'undefined') return null;
+  let parsed = JSON.parse(trimmed);
+  if (typeof parsed === 'string') {
+    const inner = parsed.trim();
+    if (!inner || inner === 'null') return null;
+    parsed = JSON.parse(inner);
+  }
+  return parsed;
+}
+
 async function fetchRemoteJson(code, suffix) {
   const key = getSyncKey(code, suffix);
   const kvdbUrl = `https://kvdb.io/api/v1/buckets/hitungdapur_sync_v1/keys/${key}?_t=${Date.now()}`;
   try {
     const res = await fetch(kvdbUrl, { cache: 'no-store' });
     if (res.ok) {
-      const txt = await res.text();
-      if (txt && txt.trim() !== '') {
-        return JSON.parse(txt);
-      }
+      const data = parseLooseJson(await res.text());
+      if (data !== null) return data;
     }
   } catch {}
 
@@ -30,11 +41,8 @@ async function fetchRemoteJson(code, suffix) {
     const altGet = `https://keyvalue.immanuel.co/api/KeyVal/GetValue/hitungdapur_${key}?_t=${Date.now()}`;
     const res2 = await fetch(altGet, { cache: 'no-store' });
     if (res2.ok) {
-      const txt2 = await res2.text();
-      if (txt2 && txt2.trim() !== '' && txt2.trim() !== 'null') {
-        const unquoted = txt2.startsWith('"') && txt2.endsWith('"') ? JSON.parse(txt2) : txt2;
-        return typeof unquoted === 'string' ? JSON.parse(unquoted) : unquoted;
-      }
+      const data2 = parseLooseJson(await res2.text());
+      if (data2 !== null) return data2;
     }
   } catch {}
 
@@ -164,7 +172,7 @@ function notify(msg) {
   el.textContent = msg;
   el.style.display = 'block';
   clearTimeout(notify._t);
-  notify._t = setTimeout(() => { el.style.display = 'none'; }, 2800);
+  notify._t = setTimeout(() => { el.style.display = 'none'; }, 3000);
 }
 
 function renderShopHeader() {
@@ -249,11 +257,15 @@ async function pullRemoteState(silent = false) {
 
 async function pushRemoteOrders() {
   const code = sanitizeSyncCode(settings.syncCode);
-  const ok = await pushRemoteJson(code, 'orders', orders);
+  const remoteExisting = await fetchRemoteJson(code, 'orders');
+  const merged = mergeOrdersById(remoteExisting, orders);
+  orders = merged;
+  saveJson('hdc_orders', orders);
+  const ok = await pushRemoteJson(code, 'orders', merged);
   const timeStr = new Date().toLocaleTimeString('id-ID');
   $('syncStatusText').textContent = ok
-    ? `Pesanan terkirim ke Pemilik (Kode: ${code}) • ${timeStr}`
-    : `Tersimpan lokal (Kode: ${code}) • ${timeStr}`;
+    ? `Pesanan terkirim ke cloud (Kode: ${code}) • ${timeStr}`
+    : `Gagal kirim ke cloud — simpan lokal (Kode: ${code}) • ${timeStr}`;
   return ok;
 }
 
@@ -370,7 +382,7 @@ function buildOrderReport(order) {
   return lines.join('\n');
 }
 
-function createOrderRecord() {
+async function createOrderRecord() {
   if (!cart.length) {
     notify('Keranjang masih kosong. Pilih menu terlebih dahulu.');
     return null;
@@ -409,16 +421,29 @@ function createOrderRecord() {
 
   orders.unshift(record);
   saveJson('hdc_orders', orders);
-  pushRemoteOrders();
+  const cloudOk = await pushRemoteOrders();
   cart = [];
   renderCart();
   updateHistoryBadge();
   renderHistory();
-  return record;
+  return { record, cloudOk };
 }
 
 function updateHistoryBadge() {
   $('historyCount').textContent = String(orders.length);
+}
+
+function copyOrderPacket(order) {
+  const packet = JSON.stringify(order);
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(packet).then(() => {
+      notify(`Kode data #${order.code} disalin untuk impor ke Pemilik`);
+    }).catch(() => {
+      prompt('Salin data pesanan ini:', packet);
+    });
+  } else {
+    prompt('Salin data pesanan ini:', packet);
+  }
 }
 
 function renderHistory() {
@@ -443,6 +468,7 @@ function renderHistory() {
       <div style="margin-top:6px;"><strong>Total: ${rupiah(o.total)}</strong></div>
       <div class="history-actions">
         <button class="pill-btn solid resend-wa" type="button" style="border:1px solid var(--line);" data-id="${esc(o.id)}">📲 Kirim ke WA Pemilik</button>
+        <button class="pill-btn ghost-dark copy-packet" type="button" data-id="${esc(o.id)}">📋 Salin Data Pesanan</button>
       </div>
     </div>
   `).join('');
@@ -451,6 +477,13 @@ function renderHistory() {
     btn.onclick = () => {
       const ord = orders.find(x => x.id === btn.dataset.id);
       if (ord) openWhatsAppReport(ord);
+    };
+  });
+
+  box.querySelectorAll('.copy-packet').forEach(btn => {
+    btn.onclick = () => {
+      const ord = orders.find(x => x.id === btn.dataset.id);
+      if (ord) copyOrderPacket(ord);
     };
   });
 }
@@ -495,19 +528,25 @@ $('clearCartBtn').onclick = () => {
   notify('Keranjang dikosongkan');
 };
 
-$('sendWaOrderBtn').onclick = () => {
-  const ord = createOrderRecord();
-  if (!ord) return;
-  notify(`Laporan #${ord.code} disinkronkan & siap dikirim ke WA`);
-  openWhatsAppReport(ord);
+$('sendWaOrderBtn').onclick = async () => {
+  const res = await createOrderRecord();
+  if (!res) return;
+  const { record, cloudOk } = res;
+  notify(cloudOk
+    ? `Pesanan #${record.code} terkirim ke cloud & siap dikirim ke WA`
+    : `Cloud gagal merespons — #${record.code} tersimpan lokal, siap dikirim ke WA`);
+  openWhatsAppReport(record);
 };
 
-$('saveLocalOrderBtn').onclick = () => {
-  const ord = createOrderRecord();
-  if (!ord) return;
+$('saveLocalOrderBtn').onclick = async () => {
+  const res = await createOrderRecord();
+  if (!res) return;
+  const { record, cloudOk } = res;
   $('historySection').classList.remove('hidden');
   $('historySection').scrollIntoView({ behavior: 'smooth' });
-  notify(`Pesanan #${ord.code} dicatat & disinkronkan ke Pemilik`);
+  notify(cloudOk
+    ? `Pesanan #${record.code} dicatat & terkirim ke cloud Pemilik`
+    : `Cloud gagal merespons — gunakan "Salin Data Pesanan" di Riwayat untuk impor ke Pemilik`);
 };
 
 $('openHistoryBtn').onclick = () => {
@@ -544,7 +583,7 @@ $('saveWaSettingsBtn').onclick = () => {
   saveJson('hdc_settings', settings);
   renderShopHeader();
   $('waModal').classList.add('hidden');
-  notify(`Pengaturan disimpan, menyinkronkan...`);
+  notify('Pengaturan disimpan, menyinkronkan...');
   pullRemoteState(false);
 };
 
