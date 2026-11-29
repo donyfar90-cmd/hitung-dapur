@@ -4,76 +4,32 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
 }[c]));
 
-// GANTI dengan URL Realtime Database Firebase Anda (tanpa garis miring di akhir)
-const FIREBASE_DB_URL = 'https://hitung-dapur-default-rtdb.asia-southeast1.firebasedatabase.app';
-
-function sanitizeSyncCode(raw) {
-  const cleaned = String(raw || 'hitung-dapur-utama')
-    .trim()
-    .replace(/[^a-zA-Z0-9_-]/g, '_');
-  return cleaned || 'hitung-dapur-utama';
+function toCompactCode(prefix, obj) {
+  const jsonStr = JSON.stringify(obj);
+  const bytes = new TextEncoder().encode(jsonStr);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i++) {
+    bin += String.fromCharCode(bytes[i]);
+  }
+  return `${prefix}:${btoa(bin)}`;
 }
 
-function getFirebaseUrl(code, suffix) {
-  const base = FIREBASE_DB_URL.replace(/\/+$/, '');
-  const safeCode = sanitizeSyncCode(code);
-  return `${base}/hitung_dapur_v1/${encodeURIComponent(safeCode)}/${encodeURIComponent(suffix)}.json`;
-}
-
-async function fetchWithTimeout(url, opts = {}, ms = 8000) {
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), ms);
-  try {
-    return await fetch(url, { ...opts, signal: ctrl.signal });
-  } finally {
-    clearTimeout(timer);
+function fromCompactCode(rawText, expectedPrefix) {
+  const clean = String(rawText || '').trim().replace(/\s+/g, '');
+  const idx = clean.indexOf(':');
+  if (idx === -1) throw new Error('Format kode tidak valid');
+  const prefix = clean.slice(0, idx);
+  const b64 = clean.slice(idx + 1);
+  if (!b64 || (expectedPrefix && prefix !== expectedPrefix)) {
+    throw new Error(`Kode harus diawali ${expectedPrefix}:`);
   }
-}
-
-async function fetchRemoteJson(code, suffix) {
-  if (!FIREBASE_DB_URL || FIREBASE_DB_URL.includes('YOUR-PROJECT')) {
-    return { data: null, error: 'URL Firebase belum diatur' };
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) {
+    bytes[i] = bin.charCodeAt(i);
   }
-  const url = `${getFirebaseUrl(code, suffix)}?_t=${Date.now()}`;
-  try {
-    const res = await fetchWithTimeout(url, { cache: 'no-store' });
-    if (!res.ok) {
-      return { data: null, error: `HTTP ${res.status}` };
-    }
-    const text = await res.text();
-    if (!text || text.trim() === 'null') {
-      return { data: null, error: null };
-    }
-    return { data: JSON.parse(text), error: null };
-  } catch (e) {
-    return {
-      data: null,
-      error: e && e.name === 'AbortError' ? 'timeout' : 'jaringan error'
-    };
-  }
-}
-
-async function pushRemoteJson(code, suffix, payload) {
-  if (!FIREBASE_DB_URL || FIREBASE_DB_URL.includes('YOUR-PROJECT')) {
-    return { ok: false, error: 'URL Firebase belum diatur' };
-  }
-  const url = getFirebaseUrl(code, suffix);
-  try {
-    const res = await fetchWithTimeout(url, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    });
-    if (!res.ok) {
-      return { ok: false, error: `HTTP ${res.status}` };
-    }
-    return { ok: true, error: null };
-  } catch (e) {
-    return {
-      ok: false,
-      error: e && e.name === 'AbortError' ? 'timeout' : 'jaringan error'
-    };
-  }
+  const jsonStr = new TextDecoder().decode(bytes);
+  return { prefix, data: JSON.parse(jsonStr) };
 }
 
 const DEFAULT_MENUS = [
@@ -155,13 +111,13 @@ let ownerProfile = loadJson('hdo_profile', {
   shopAddress: 'Jl. Dapur Sehat No. 10',
   syncCode: 'hitung-dapur-utama'
 });
-ownerProfile.syncCode = sanitizeSyncCode(ownerProfile.syncCode);
 
 let menus = loadJson('hdo_menus', DEFAULT_MENUS);
 if (!Array.isArray(menus) || !menus.length) {
   menus = DEFAULT_MENUS;
   saveJson('hdo_menus', menus);
 }
+
 let orders = loadJson('hdo_orders', []);
 if (!Array.isArray(orders)) orders = [];
 
@@ -173,8 +129,19 @@ function notify(msg) {
   notify._t = setTimeout(() => { el.style.display = 'none'; }, 3200);
 }
 
+function copyTextSafe(text, msg) {
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(() => notify(msg)).catch(() => {
+      prompt('Salin kode di bawah ini:', text);
+    });
+  } else {
+    prompt('Salin kode di bawah ini:', text);
+  }
+}
+
 function renderOwnerHeader() {
   $('ownerShopTitle').textContent = `${ownerProfile.shopName || 'Hitung Dapur'} Pemilik`;
+  $('ownerSyncInfo').textContent = 'Mode Kode Teks Lokal (Tanpa Server Cloud)';
 }
 
 function fillProfileInputs() {
@@ -182,12 +149,6 @@ function fillProfileInputs() {
   $('ownerShopNameInput').value = ownerProfile.shopName || 'Hitung Dapur';
   $('ownerShopAddressInput').value = ownerProfile.shopAddress || '';
   $('ownerSyncCodeInput').value = ownerProfile.syncCode || 'hitung-dapur-utama';
-}
-
-function toList(val) {
-  if (Array.isArray(val)) return val;
-  if (val && typeof val === 'object') return Object.values(val);
-  return [];
 }
 
 function normalizeOrderItem(item) {
@@ -213,7 +174,7 @@ function normalizeOrderItem(item) {
   };
 }
 
-function mergeOrdersById(remoteList, localList) {
+function mergeOrdersById(primaryList, secondaryList) {
   const map = new Map();
   const rank = { 'Baru Masuk': 1, 'Diproses': 2, 'Sedang Diantar': 3, 'Selesai': 4 };
   const putOrder = raw => {
@@ -229,52 +190,41 @@ function mergeOrdersById(remoteList, localList) {
     }
   };
 
-  toList(remoteList).forEach(putOrder);
-  toList(localList).forEach(putOrder);
+  if (Array.isArray(primaryList)) primaryList.forEach(putOrder);
+  if (Array.isArray(secondaryList)) secondaryList.forEach(putOrder);
 
   return Array.from(map.values()).sort(
     (a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || ''))
   );
 }
 
-async function pushMenusSync(silent = false) {
+function exportMenuCode() {
   saveJson('hdo_menus', menus);
-  const shopPush = await pushRemoteJson(ownerProfile.syncCode, 'shop', ownerProfile);
-  const menuPush = await pushRemoteJson(ownerProfile.syncCode, 'menus', menus);
-  const ok = shopPush.ok || menuPush.ok;
-  const err = shopPush.error || menuPush.error;
-  const timeStr = new Date().toLocaleTimeString('id-ID');
-  $('ownerSyncInfo').textContent = ok
-    ? `Kode: ${ownerProfile.syncCode} • Firebase tersinkron (${timeStr})`
-    : `Kode: ${ownerProfile.syncCode} • Firebase: ${err} • ${timeStr}`;
-  if (!silent) {
-    notify(ok
-      ? 'Menu & info toko berhasil dikirim ke Firebase Customer'
-      : `Tersimpan lokal — gagal kirim ke Firebase (${err})`);
-  }
-  return ok;
+  saveJson('hdo_profile', ownerProfile);
+  const code = toCompactCode('HDM1', {
+    shop: ownerProfile,
+    menus
+  });
+  copyTextSafe(code, 'Kode Menu (HDM1:) disalin! Kirim ke Customer untuk ditempel.');
 }
 
-async function pushOrdersSync() {
-  saveJson('hdo_orders', orders);
-  return pushRemoteJson(ownerProfile.syncCode, 'orders', orders);
-}
-
-async function pullOrdersSync(silent = false) {
-  const res = await fetchRemoteJson(ownerProfile.syncCode, 'orders');
-  const timeStr = new Date().toLocaleTimeString('id-ID');
-  if (res.data !== null) {
-    orders = mergeOrdersById(res.data, orders);
+function importOrderCode() {
+  const raw = prompt('Tempel kode pesanan dari Customer (diawali HDO1:):');
+  if (raw === null) return;
+  try {
+    const { data } = fromCompactCode(raw, 'HDO1');
+    const list = Array.isArray(data) ? data : [data];
+    const valid = list.map(normalizeOrderItem).filter(Boolean);
+    if (!valid.length) {
+      notify('Data pesanan dalam kode tidak lengkap');
+      return;
+    }
+    orders = mergeOrdersById(orders, valid);
     saveJson('hdo_orders', orders);
     renderOrders();
-    $('ownerSyncInfo').textContent = `Kode: ${ownerProfile.syncCode} • Firebase sinkron ${timeStr}`;
-    if (!silent) notify(`Pesanan tersinkron (${orders.length} pesanan)`);
-  } else if (res.error) {
-    $('ownerSyncInfo').textContent = `Kode: ${ownerProfile.syncCode} • Firebase: ${res.error} • ${timeStr}`;
-    if (!silent) notify(`Gagal tarik pesanan dari Firebase (${res.error})`);
-  } else {
-    $('ownerSyncInfo').textContent = `Kode: ${ownerProfile.syncCode} • Cek ${timeStr}`;
-    if (!silent) notify('Belum ada pesanan di Firebase untuk kode ini');
+    notify(`${valid.length} pesanan berhasil masuk dari kode`);
+  } catch (err) {
+    notify(err.message || 'Kode pesanan tidak valid');
   }
 }
 
@@ -289,8 +239,17 @@ function renderStats() {
 function renderOrders() {
   renderStats();
   const box = $('ordersList');
+  const actionBar = `
+    <div class="btn-row" style="margin-top:0;margin-bottom:10px;">
+      <button id="importOrderBtn" class="primary" type="button">+ Tempel Kode Pesanan (HDO1:)</button>
+      <button id="copyMenuCodeBtn2" class="outline" type="button">📋 Salin Kode Menu (HDM1:)</button>
+    </div>
+  `;
+
   if (!orders.length) {
-    box.innerHTML = '<p class="muted">Belum ada pesanan masuk. Klik "Tarik Pesanan" atau tunggu pesanan baru dari pelanggan.</p>';
+    box.innerHTML = `${actionBar}<p class="muted">Belum ada pesanan masuk. Minta pelanggan menyalin kode pesanan lalu klik "+ Tempel Kode Pesanan (HDO1:)".</p>`;
+    $('importOrderBtn').onclick = importOrderCode;
+    $('copyMenuCodeBtn2').onclick = exportMenuCode;
     return;
   }
 
@@ -301,7 +260,7 @@ function renderOrders() {
     'Selesai': 'Baru Masuk'
   };
 
-  box.innerHTML = orders.map(o => `
+  box.innerHTML = actionBar + orders.map(o => `
     <div class="order-row">
       <div class="grow">
         <div><strong>#${esc(o.code || o.id)} • ${esc(o.customerName)}</strong> <span class="status-tag">${esc(o.status || 'Baru Masuk')}</span></div>
@@ -318,13 +277,16 @@ function renderOrders() {
     </div>
   `).join('');
 
+  $('importOrderBtn').onclick = importOrderCode;
+  $('copyMenuCodeBtn2').onclick = exportMenuCode;
+
   box.querySelectorAll('.advance-status').forEach(btn => {
     btn.onclick = () => {
       const target = orders.find(x => x.id === btn.dataset.id);
       if (!target) return;
       target.status = nextStatusMap[target.status] || 'Diproses';
+      saveJson('hdo_orders', orders);
       renderOrders();
-      pushOrdersSync();
       notify(`Status #${target.code || target.id} menjadi "${target.status}"`);
     };
   });
@@ -332,8 +294,8 @@ function renderOrders() {
   box.querySelectorAll('.del-order').forEach(btn => {
     btn.onclick = () => {
       orders = orders.filter(x => x.id !== btn.dataset.id);
+      saveJson('hdo_orders', orders);
       renderOrders();
-      pushOrdersSync();
       notify('Pesanan dihapus');
     };
   });
@@ -348,7 +310,7 @@ function resetMenuForm() {
   $('menuIcon').value = '🍛';
   $('menuDesc').value = '';
   $('cancelEditBtn').classList.add('hidden');
-  $('saveMenuBtn').textContent = 'Simpan & Sinkronkan Menu';
+  $('saveMenuBtn').textContent = 'Simpan Menu';
 }
 
 function renderOwnerMenus() {
@@ -384,7 +346,7 @@ function renderOwnerMenus() {
       $('menuIcon').value = m.icon || '🍽️';
       $('menuDesc').value = m.desc || '';
       $('cancelEditBtn').classList.remove('hidden');
-      $('saveMenuBtn').textContent = 'Update & Sinkronkan';
+      $('saveMenuBtn').textContent = 'Update Menu';
       window.scrollTo({ top: 0, behavior: 'smooth' });
     };
   });
@@ -394,16 +356,18 @@ function renderOwnerMenus() {
       const m = menus.find(x => x.id === btn.dataset.id);
       if (!m) return;
       m.available = m.available === false;
+      saveJson('hdo_menus', menus);
       renderOwnerMenus();
-      pushMenusSync(false);
+      notify('Status menu diperbarui');
     };
   });
 
   box.querySelectorAll('.del-menu').forEach(btn => {
     btn.onclick = () => {
       menus = menus.filter(x => x.id !== btn.dataset.id);
+      saveJson('hdo_menus', menus);
       renderOwnerMenus();
-      pushMenusSync(false);
+      notify('Menu dihapus');
     };
   });
 }
@@ -439,9 +403,10 @@ $('saveMenuBtn').onclick = () => {
     });
   }
 
+  saveJson('hdo_menus', menus);
   resetMenuForm();
   renderOwnerMenus();
-  pushMenusSync(false);
+  notify('Menu tersimpan. Klik "Salin Kode Menu" untuk mengirim ke Customer.');
 };
 
 $('cancelEditBtn').onclick = resetMenuForm;
@@ -493,38 +458,33 @@ $('calculateHppBtn').onclick = () => {
   `;
 };
 
-$('refreshSyncBtn').onclick = () => pullOrdersSync(false);
-$('pushMenuSyncBtn').onclick = () => pushMenusSync(false);
+$('refreshSyncBtn').textContent = '📥 Tempel Pesanan';
+$('pushMenuSyncBtn').textContent = '📋 Salin Kode Menu';
+$('refreshSyncBtn').onclick = importOrderCode;
+$('pushMenuSyncBtn').onclick = exportMenuCode;
 
 $('saveOwnerSyncBtn').onclick = () => {
   const wa = $('ownerWaInput').value.replace(/[^0-9]/g, '');
   const shopName = $('ownerShopNameInput').value.trim() || 'Hitung Dapur';
   const shopAddress = $('ownerShopAddressInput').value.trim();
-  const nextCode = sanitizeSyncCode($('ownerSyncCodeInput').value || 'hitung-dapur-utama');
+  const syncCode = $('ownerSyncCodeInput').value.trim() || 'hitung-dapur-utama';
 
   if (wa.length < 8) {
     notify('Masukkan nomor WA owner yang valid (contoh: 6281234567890)');
     return;
   }
 
-  ownerProfile = {
-    ownerWa: wa,
-    shopName,
-    shopAddress,
-    syncCode: nextCode
-  };
+  ownerProfile = { ownerWa: wa, shopName, shopAddress, syncCode };
   saveJson('hdo_profile', ownerProfile);
   fillProfileInputs();
   renderOwnerHeader();
-  pushMenusSync(true);
-  pullOrdersSync(false);
-  notify('WA Owner, Nama Toko & Alamat tersimpan dan disinkronkan ke Firebase');
+  notify('Profil toko tersimpan. Salin Kode Menu untuk memperbarui Customer.');
 };
 
 $('clearOrdersBtn').onclick = () => {
   orders = [];
+  saveJson('hdo_orders', orders);
   renderOrders();
-  pushOrdersSync();
   notify('Riwayat pesanan dibersihkan');
 };
 
@@ -532,6 +492,3 @@ fillProfileInputs();
 renderOwnerHeader();
 renderOwnerMenus();
 renderOrders();
-pushMenusSync(true);
-pullOrdersSync(true);
-setInterval(() => pullOrdersSync(true), 10000);
