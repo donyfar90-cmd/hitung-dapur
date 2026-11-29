@@ -65,7 +65,6 @@ async function pushRemoteJson(code, suffix, payload) {
   return okAny;
 }
 
-
 const DEFAULT_MENUS = [
   {
     id: 'm-1',
@@ -189,15 +188,6 @@ function mergeOrdersById(remoteList, localList) {
     });
   }
   return Array.from(map.values()).sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
-}
-
-async function pushShopProfileSync(silent = true) {
-  saveJson('hdo_profile', ownerProfile);
-  const ok = await pushRemoteJson(ownerProfile.syncCode, 'shop', ownerProfile);
-  if (!silent) {
-    notify(ok ? 'Profil toko & WA tersinkron ke Customer' : 'Profil tersimpan di lokal');
-  }
-  return ok;
 }
 
 async function pushMenusSync(silent = false) {
