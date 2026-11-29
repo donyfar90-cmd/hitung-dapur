@@ -4,76 +4,32 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
 }[c]));
 
-// GANTI dengan URL Realtime Database Firebase Anda (tanpa garis miring di akhir)
-const FIREBASE_DB_URL = 'https://hitung-dapur-default-rtdb.asia-southeast1.firebasedatabase.app';
-
-function sanitizeSyncCode(raw) {
-  const cleaned = String(raw || 'hitung-dapur-utama')
-    .trim()
-    .replace(/[^a-zA-Z0-9_-]/g, '_');
-  return cleaned || 'hitung-dapur-utama';
+function toCompactCode(prefix, obj) {
+  const jsonStr = JSON.stringify(obj);
+  const bytes = new TextEncoder().encode(jsonStr);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i++) {
+    bin += String.fromCharCode(bytes[i]);
+  }
+  return `${prefix}:${btoa(bin)}`;
 }
 
-function getFirebaseUrl(code, suffix) {
-  const base = FIREBASE_DB_URL.replace(/\/+$/, '');
-  const safeCode = sanitizeSyncCode(code);
-  return `${base}/hitung_dapur_v1/${encodeURIComponent(safeCode)}/${encodeURIComponent(suffix)}.json`;
-}
-
-async function fetchWithTimeout(url, opts = {}, ms = 8000) {
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), ms);
-  try {
-    return await fetch(url, { ...opts, signal: ctrl.signal });
-  } finally {
-    clearTimeout(timer);
+function fromCompactCode(rawText, expectedPrefix) {
+  const clean = String(rawText || '').trim().replace(/\s+/g, '');
+  const idx = clean.indexOf(':');
+  if (idx === -1) throw new Error('Format kode tidak valid');
+  const prefix = clean.slice(0, idx);
+  const b64 = clean.slice(idx + 1);
+  if (!b64 || (expectedPrefix && prefix !== expectedPrefix)) {
+    throw new Error(`Kode harus diawali ${expectedPrefix}:`);
   }
-}
-
-async function fetchRemoteJson(code, suffix) {
-  if (!FIREBASE_DB_URL || FIREBASE_DB_URL.includes('YOUR-PROJECT')) {
-    return { data: null, error: 'URL Firebase belum diatur' };
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) {
+    bytes[i] = bin.charCodeAt(i);
   }
-  const url = `${getFirebaseUrl(code, suffix)}?_t=${Date.now()}`;
-  try {
-    const res = await fetchWithTimeout(url, { cache: 'no-store' });
-    if (!res.ok) {
-      return { data: null, error: `HTTP ${res.status}` };
-    }
-    const text = await res.text();
-    if (!text || text.trim() === 'null') {
-      return { data: null, error: null };
-    }
-    return { data: JSON.parse(text), error: null };
-  } catch (e) {
-    return {
-      data: null,
-      error: e && e.name === 'AbortError' ? 'timeout' : 'jaringan error'
-    };
-  }
-}
-
-async function pushRemoteJson(code, suffix, payload) {
-  if (!FIREBASE_DB_URL || FIREBASE_DB_URL.includes('YOUR-PROJECT')) {
-    return { ok: false, error: 'URL Firebase belum diatur' };
-  }
-  const url = getFirebaseUrl(code, suffix);
-  try {
-    const res = await fetchWithTimeout(url, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    });
-    if (!res.ok) {
-      return { ok: false, error: `HTTP ${res.status}` };
-    }
-    return { ok: true, error: null };
-  } catch (e) {
-    return {
-      ok: false,
-      error: e && e.name === 'AbortError' ? 'timeout' : 'jaringan error'
-    };
-  }
+  const jsonStr = new TextDecoder().decode(bytes);
+  return { prefix, data: JSON.parse(jsonStr) };
 }
 
 const DEFAULT_MENUS = [
@@ -155,7 +111,6 @@ let settings = loadJson('hdc_settings', {
   shopAddress: 'Jl. Dapur Sehat No. 10',
   syncCode: 'hitung-dapur-utama'
 });
-settings.syncCode = sanitizeSyncCode(settings.syncCode);
 
 let menus = loadJson('hdc_menus', DEFAULT_MENUS);
 if (!Array.isArray(menus) || !menus.length) {
@@ -178,121 +133,48 @@ function notify(msg) {
   notify._t = setTimeout(() => { el.style.display = 'none'; }, 3200);
 }
 
+function copyTextSafe(text, msg) {
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(() => notify(msg)).catch(() => {
+      prompt('Salin kode di bawah ini:', text);
+    });
+  } else {
+    prompt('Salin kode di bawah ini:', text);
+  }
+}
+
 function renderShopHeader() {
   const name = settings.shopName || 'Hitung Dapur';
   const addr = settings.shopAddress || '';
   $('headerShopTitle').textContent = `${name} Order`;
   $('headerShopAddress').textContent = addr ? `📍 ${addr}` : 'Katalog & Pemesanan';
+  $('syncStatusText').textContent = 'Mode Kode Teks Lokal: tempel kode menu (HDM1:) atau salin kode pesanan (HDO1:).';
 }
 
-function toList(val) {
-  if (Array.isArray(val)) return val;
-  if (val && typeof val === 'object') return Object.values(val);
-  return [];
-}
-
-function mergeOrdersById(remoteList, localList) {
-  const map = new Map();
-  const rank = { 'Baru Masuk': 1, 'Diproses': 2, 'Sedang Diantar': 3, 'Selesai': 4 };
-  const putOrder = item => {
-    if (!item || typeof item !== 'object') return;
-    const id = String(item.id || item.code || '').trim();
-    if (!id) return;
-    const normalized = {
-      ...item,
-      id,
-      code: item.code || id,
-      customerName: item.customerName || 'Pelanggan',
-      customerPhone: item.customerPhone || '-',
-      deliveryMode: item.deliveryMode || 'Antar ke Alamat',
-      address: item.address || '',
-      note: item.note || '',
-      items: Array.isArray(item.items) ? item.items : [],
-      total: Number(item.total) || 0,
-      status: item.status || 'Baru Masuk',
-      createdAt: item.createdAt || new Date().toISOString()
-    };
-    const prev = map.get(id);
-    if (!prev) {
-      map.set(id, normalized);
-    } else {
-      const rPrev = rank[prev.status] || 0;
-      const rCurr = rank[normalized.status] || 0;
-      map.set(id, rPrev > rCurr ? prev : { ...prev, ...normalized });
+function importMenuFromCode() {
+  const raw = prompt('Tempel kode menu dari Pemilik (diawali HDM1:):');
+  if (raw === null) return;
+  try {
+    const { data } = fromCompactCode(raw, 'HDM1');
+    if (data && data.shop && typeof data.shop === 'object') {
+      settings = {
+        ownerWa: data.shop.ownerWa || settings.ownerWa,
+        shopName: data.shop.shopName || settings.shopName,
+        shopAddress: data.shop.shopAddress !== undefined ? data.shop.shopAddress : settings.shopAddress,
+        syncCode: data.shop.syncCode || settings.syncCode
+      };
+      saveJson('hdc_settings', settings);
+      renderShopHeader();
     }
-  };
-
-  toList(remoteList).forEach(putOrder);
-  toList(localList).forEach(putOrder);
-
-  return Array.from(map.values()).sort(
-    (a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || ''))
-  );
-}
-
-async function pullRemoteState(silent = false) {
-  const code = sanitizeSyncCode(settings.syncCode);
-  const [menusRes, ordersRes, shopRes] = await Promise.all([
-    fetchRemoteJson(code, 'menus'),
-    fetchRemoteJson(code, 'orders'),
-    fetchRemoteJson(code, 'shop')
-  ]);
-
-  let updated = false;
-  if (shopRes.data && typeof shopRes.data === 'object') {
-    settings = {
-      ownerWa: shopRes.data.ownerWa || settings.ownerWa,
-      shopName: shopRes.data.shopName || settings.shopName,
-      shopAddress: shopRes.data.shopAddress !== undefined ? shopRes.data.shopAddress : settings.shopAddress,
-      syncCode: code
-    };
-    saveJson('hdc_settings', settings);
-    renderShopHeader();
-    updated = true;
+    if (Array.isArray(data && data.menus) && data.menus.length > 0) {
+      menus = data.menus;
+      saveJson('hdc_menus', menus);
+      renderMenus();
+    }
+    notify('Katalog menu & info toko berhasil diperbarui dari kode');
+  } catch (err) {
+    notify(err.message || 'Kode menu tidak valid');
   }
-
-  const remoteMenusList = toList(menusRes.data);
-  if (remoteMenusList.length > 0) {
-    menus = remoteMenusList;
-    saveJson('hdc_menus', menus);
-    renderMenus();
-    updated = true;
-  }
-
-  if (ordersRes.data !== null) {
-    orders = mergeOrdersById(ordersRes.data, orders);
-    saveJson('hdc_orders', orders);
-    updateHistoryBadge();
-    renderHistory();
-    updated = true;
-  }
-
-  const timeStr = new Date().toLocaleTimeString('id-ID');
-  const err = menusRes.error || ordersRes.error || shopRes.error;
-  if (updated) {
-    $('syncStatusText').textContent = `Firebase tersinkron (Kode: ${code}) • ${timeStr}`;
-    if (!silent) notify('Menu, info toko & pesanan berhasil disinkronkan dari Firebase');
-  } else if (err) {
-    $('syncStatusText').textContent = `Kode: ${code} • Firebase: ${err} • ${timeStr}`;
-    if (!silent) notify(`Sinkronisasi Firebase gagal (${err})`);
-  } else {
-    $('syncStatusText').textContent = `Kode: ${code} • Belum ada data di Firebase (${timeStr})`;
-    if (!silent) notify('Belum ada data menu di Firebase untuk kode ini');
-  }
-}
-
-async function pushRemoteOrders() {
-  const code = sanitizeSyncCode(settings.syncCode);
-  const existingRes = await fetchRemoteJson(code, 'orders');
-  const merged = mergeOrdersById(existingRes.data, orders);
-  orders = merged;
-  saveJson('hdc_orders', orders);
-  const pushRes = await pushRemoteJson(code, 'orders', merged);
-  const timeStr = new Date().toLocaleTimeString('id-ID');
-  $('syncStatusText').textContent = pushRes.ok
-    ? `Pesanan terkirim ke Firebase (Kode: ${code}) • ${timeStr}`
-    : `Firebase gagal (${pushRes.error}) — simpan lokal • ${timeStr}`;
-  return pushRes.ok;
 }
 
 function renderMenus() {
@@ -408,7 +290,7 @@ function buildOrderReport(order) {
   return lines.join('\n');
 }
 
-async function createOrderRecord() {
+function createOrderRecord() {
   if (!cart.length) {
     notify('Keranjang masih kosong. Pilih menu terlebih dahulu.');
     return null;
@@ -448,16 +330,20 @@ async function createOrderRecord() {
 
   orders.unshift(record);
   saveJson('hdc_orders', orders);
-  const cloudOk = await pushRemoteOrders();
   cart = [];
   renderCart();
   updateHistoryBadge();
   renderHistory();
-  return { record, cloudOk };
+  return record;
 }
 
 function updateHistoryBadge() {
   $('historyCount').textContent = String(orders.length);
+}
+
+function copyOrderCode(order) {
+  const code = toCompactCode('HDO1', order);
+  copyTextSafe(code, `Kode pesanan #${order.code} (HDO1:) disalin!`);
 }
 
 function renderHistory() {
@@ -482,6 +368,7 @@ function renderHistory() {
       <div style="margin-top:6px;"><strong>Total: ${rupiah(o.total)}</strong></div>
       <div class="history-actions">
         <button class="pill-btn solid resend-wa" type="button" style="border:1px solid var(--line);" data-id="${esc(o.id)}">📲 Kirim ke WA Pemilik</button>
+        <button class="pill-btn ghost-dark copy-code" type="button" data-id="${esc(o.id)}">📋 Salin Kode Pesanan</button>
       </div>
     </div>
   `).join('');
@@ -490,6 +377,13 @@ function renderHistory() {
     btn.onclick = () => {
       const ord = orders.find(x => x.id === btn.dataset.id);
       if (ord) openWhatsAppReport(ord);
+    };
+  });
+
+  box.querySelectorAll('.copy-code').forEach(btn => {
+    btn.onclick = () => {
+      const ord = orders.find(x => x.id === btn.dataset.id);
+      if (ord) copyOrderCode(ord);
     };
   });
 }
@@ -526,7 +420,8 @@ document.querySelectorAll('.mode-btn').forEach(btn => {
 });
 
 $('searchMenu').addEventListener('input', renderMenus);
-$('syncNowBtn').onclick = () => pullRemoteState(false);
+$('syncNowBtn').textContent = '📥 Tempel Kode Menu';
+$('syncNowBtn').onclick = importMenuFromCode;
 
 $('clearCartBtn').onclick = () => {
   cart = [];
@@ -534,29 +429,22 @@ $('clearCartBtn').onclick = () => {
   notify('Keranjang dikosongkan');
 };
 
-$('sendWaOrderBtn').onclick = async () => {
-  const res = await createOrderRecord();
-  if (!res) return;
-  const { record, cloudOk } = res;
-  notify(cloudOk
-    ? `Pesanan #${record.code} masuk Firebase & siap dikirim ke WA`
-    : `Firebase gagal — #${record.code} tersimpan lokal, siap dikirim ke WA`);
-  openWhatsAppReport(record);
+$('sendWaOrderBtn').onclick = () => {
+  const ord = createOrderRecord();
+  if (!ord) return;
+  copyOrderCode(ord);
+  openWhatsAppReport(ord);
 };
 
-$('saveLocalOrderBtn').onclick = async () => {
-  const res = await createOrderRecord();
-  if (!res) return;
-  const { record, cloudOk } = res;
+$('saveLocalOrderBtn').onclick = () => {
+  const ord = createOrderRecord();
+  if (!ord) return;
+  copyOrderCode(ord);
   $('historySection').classList.remove('hidden');
   $('historySection').scrollIntoView({ behavior: 'smooth' });
-  notify(cloudOk
-    ? `Pesanan #${record.code} dicatat & terkirim ke Firebase Pemilik`
-    : `Firebase gagal — pesanan #${record.code} tersimpan lokal`);
 };
 
 $('openHistoryBtn').onclick = () => {
-  pullRemoteState(true);
   renderHistory();
   $('historySection').classList.toggle('hidden');
   if (!$('historySection').classList.contains('hidden')) {
@@ -580,7 +468,7 @@ $('saveWaSettingsBtn').onclick = () => {
   const wa = $('ownerWaInput').value.replace(/[^0-9]/g, '');
   const shop = $('shopNameInput').value.trim() || 'Hitung Dapur';
   const addr = $('shopAddressInput').value.trim();
-  const syncCode = sanitizeSyncCode($('syncCodeInput').value || 'hitung-dapur-utama');
+  const syncCode = $('syncCodeInput').value.trim() || 'hitung-dapur-utama';
   if (wa.length < 8) {
     notify('Masukkan nomor WhatsApp pemilik yang valid (contoh: 6281234567890)');
     return;
@@ -589,8 +477,7 @@ $('saveWaSettingsBtn').onclick = () => {
   saveJson('hdc_settings', settings);
   renderShopHeader();
   $('waModal').classList.add('hidden');
-  notify('Pengaturan disimpan, menyinkronkan ke Firebase...');
-  pullRemoteState(false);
+  notify('Pengaturan WA & toko disimpan');
 };
 
 renderShopHeader();
@@ -598,5 +485,3 @@ renderMenus();
 renderCart();
 updateHistoryBadge();
 renderHistory();
-pullRemoteState(true);
-setInterval(() => pullRemoteState(true), 10000);
