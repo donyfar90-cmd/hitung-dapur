@@ -1,6 +1,9 @@
-# Build APK Hitung Dapur via GitHub Actions
+# Build & Unduh APK Hitung Dapur
 
 - Workflow APK: `.github/workflows/build-apk.yml`
-- Jalankan manual dari tab Actions -> Build Hitung Dapur APK -> Run workflow.
-- Setelah workflow hijau, buka run -> Artifacts -> Hitung-Dapur-APK untuk mengunduh APK debug.
-- APK debug cocok untuk uji/pasang pribadi, belum APK release bertanda tangan untuk distribusi Play Store.
+- Jalankan otomatis saat ada perubahan kode inti atau jalankan manual dari tab **Actions -> Build Hitung Dapur APK -> Run workflow**.
+- Setelah workflow sukses, APK dapat diunduh lewat:
+  1. **Releases** (`apk-latest` -> `hitung-dapur.apk`), atau
+  2. Tombol **Unduh APK Android** di bagian bawah halaman web / GitHub Pages, atau
+  3. Tab **Actions -> run -> Artifacts -> Hitung-Dapur-APK**.
+- APK debug cocok untuk uji/pasang pribadi di perangkat Android.
