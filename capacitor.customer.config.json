@@ -1,0 +1,6 @@
+{
+  "appId": "com.donyfar90.hitungdapur.customer",
+  "appName": "Hitung Dapur Order",
+  "webDir": "www_customer",
+  "bundledWebRuntime": false
+}
