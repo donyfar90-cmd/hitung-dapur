@@ -1,0 +1,73 @@
+name: Build Hitung Dapur Owner APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - 'www_owner/**'
+      - 'capacitor.owner.config.json'
+      - 'package.json'
+      - '.github/workflows/build-owner-apk.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  build-owner-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Setup Java JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Prepare Android project for Owner APK
+        run: |
+          cp capacitor.owner.config.json capacitor.config.json
+          if [ ! -d "android" ]; then
+            npx cap add android
+          fi
+          npx cap sync android
+
+      - name: Build Debug APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Rename Owner APK
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk hitung-dapur-owner.apk
+
+      - name: Upload Owner APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Hitung-Dapur-Owner-APK
+          path: hitung-dapur-owner.apk
+
+      - name: Publish Owner APK to GitHub Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG_NAME="apk-owner-latest"
+          if gh release view "$TAG_NAME" >/dev/null 2>&1; then
+            gh release upload "$TAG_NAME" hitung-dapur-owner.apk --clobber
+          else
+            gh release create "$TAG_NAME" hitung-dapur-owner.apk \
+              --title "Hitung Dapur Owner APK (Latest)" \
+              --notes "Unduh hitung-dapur-owner.apk untuk aplikasi pemilik (sinkron menu & pesanan dengan customer)."
+          fi
