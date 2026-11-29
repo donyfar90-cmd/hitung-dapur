@@ -4,29 +4,23 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
 }[c]));
 
+// GANTI dengan URL Realtime Database Firebase Anda (tanpa garis miring di akhir)
+const FIREBASE_DB_URL = 'https://hitung-dapur-default-rtdb.asia-southeast1.firebasedatabase.app';
+
 function sanitizeSyncCode(raw) {
-  const cleaned = String(raw || 'hitung-dapur-utama').trim().replace(/[^a-zA-Z0-9_-]/g, '_');
+  const cleaned = String(raw || 'hitung-dapur-utama')
+    .trim()
+    .replace(/[^a-zA-Z0-9_-]/g, '_');
   return cleaned || 'hitung-dapur-utama';
 }
 
-function getSyncKey(code, suffix) {
-  return encodeURIComponent(`${sanitizeSyncCode(code)}_${suffix}`);
+function getFirebaseUrl(code, suffix) {
+  const base = FIREBASE_DB_URL.replace(/\/+$/, '');
+  const safeCode = sanitizeSyncCode(code);
+  return `${base}/hitung_dapur_v1/${encodeURIComponent(safeCode)}/${encodeURIComponent(suffix)}.json`;
 }
 
-function parseLooseJson(rawText) {
-  if (!rawText) return null;
-  const trimmed = rawText.trim();
-  if (!trimmed || trimmed === 'null' || trimmed === 'undefined') return null;
-  let parsed = JSON.parse(trimmed);
-  if (typeof parsed === 'string') {
-    const inner = parsed.trim();
-    if (!inner || inner === 'null') return null;
-    parsed = JSON.parse(inner);
-  }
-  return parsed;
-}
-
-async function fetchWithTimeout(url, opts = {}, ms = 7000) {
+async function fetchWithTimeout(url, opts = {}, ms = 8000) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), ms);
   try {
@@ -37,68 +31,49 @@ async function fetchWithTimeout(url, opts = {}, ms = 7000) {
 }
 
 async function fetchRemoteJson(code, suffix) {
-  const key = getSyncKey(code, suffix);
-  const errors = [];
-
-  const kvdbUrl = `https://kvdb.io/api/v1/buckets/hitungdapur_sync_v1/keys/${key}?_t=${Date.now()}`;
-  try {
-    const res = await fetchWithTimeout(kvdbUrl, { cache: 'no-store' });
-    if (res.ok) {
-      const data = parseLooseJson(await res.text());
-      if (data !== null) return { data, source: 'kvdb', errors };
-    } else {
-      errors.push(`kvdb:${res.status}`);
-    }
-  } catch (e) {
-    errors.push(`kvdb:${e && e.name === 'AbortError' ? 'timeout' : 'err'}`);
+  if (!FIREBASE_DB_URL || FIREBASE_DB_URL.includes('YOUR-PROJECT')) {
+    return { data: null, error: 'URL Firebase belum diatur' };
   }
-
-  const altGet = `https://keyvalue.immanuel.co/api/KeyVal/GetValue/hitungdapur_${key}?_t=${Date.now()}`;
+  const url = `${getFirebaseUrl(code, suffix)}?_t=${Date.now()}`;
   try {
-    const res2 = await fetchWithTimeout(altGet, { cache: 'no-store' });
-    if (res2.ok) {
-      const data2 = parseLooseJson(await res2.text());
-      if (data2 !== null) return { data: data2, source: 'keyvalue', errors };
-    } else {
-      errors.push(`keyvalue:${res2.status}`);
+    const res = await fetchWithTimeout(url, { cache: 'no-store' });
+    if (!res.ok) {
+      return { data: null, error: `HTTP ${res.status}` };
     }
+    const text = await res.text();
+    if (!text || text.trim() === 'null') {
+      return { data: null, error: null };
+    }
+    return { data: JSON.parse(text), error: null };
   } catch (e) {
-    errors.push(`keyvalue:${e && e.name === 'AbortError' ? 'timeout' : 'err'}`);
+    return {
+      data: null,
+      error: e && e.name === 'AbortError' ? 'timeout' : 'jaringan error'
+    };
   }
-
-  return { data: null, source: null, errors };
 }
 
 async function pushRemoteJson(code, suffix, payload) {
-  const key = getSyncKey(code, suffix);
-  const serialized = JSON.stringify(payload);
-  let okAny = false;
-  const errors = [];
-
+  if (!FIREBASE_DB_URL || FIREBASE_DB_URL.includes('YOUR-PROJECT')) {
+    return { ok: false, error: 'URL Firebase belum diatur' };
+  }
+  const url = getFirebaseUrl(code, suffix);
   try {
-    const res = await fetchWithTimeout(`https://kvdb.io/api/v1/buckets/hitungdapur_sync_v1/keys/${key}`, {
+    const res = await fetchWithTimeout(url, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
-      body: serialized
+      body: JSON.stringify(payload)
     });
-    if (res.ok) okAny = true;
-    else errors.push(`kvdb:${res.status}`);
+    if (!res.ok) {
+      return { ok: false, error: `HTTP ${res.status}` };
+    }
+    return { ok: true, error: null };
   } catch (e) {
-    errors.push(`kvdb:${e && e.name === 'AbortError' ? 'timeout' : 'err'}`);
+    return {
+      ok: false,
+      error: e && e.name === 'AbortError' ? 'timeout' : 'jaringan error'
+    };
   }
-
-  try {
-    const res2 = await fetchWithTimeout(
-      `https://keyvalue.immanuel.co/api/KeyVal/UpdateValue/hitungdapur_${key}/${encodeURIComponent(serialized)}`,
-      { method: 'POST' }
-    );
-    if (res2.ok) okAny = true;
-    else errors.push(`keyvalue:${res2.status}`);
-  } catch (e) {
-    errors.push(`keyvalue:${e && e.name === 'AbortError' ? 'timeout' : 'err'}`);
-  }
-
-  return { ok: okAny, errors };
 }
 
 const DEFAULT_MENUS = [
@@ -195,7 +170,7 @@ function notify(msg) {
   el.textContent = msg;
   el.style.display = 'block';
   clearTimeout(notify._t);
-  notify._t = setTimeout(() => { el.style.display = 'none'; }, 3400);
+  notify._t = setTimeout(() => { el.style.display = 'none'; }, 3200);
 }
 
 function renderOwnerHeader() {
@@ -207,6 +182,12 @@ function fillProfileInputs() {
   $('ownerShopNameInput').value = ownerProfile.shopName || 'Hitung Dapur';
   $('ownerShopAddressInput').value = ownerProfile.shopAddress || '';
   $('ownerSyncCodeInput').value = ownerProfile.syncCode || 'hitung-dapur-utama';
+}
+
+function toList(val) {
+  if (Array.isArray(val)) return val;
+  if (val && typeof val === 'object') return Object.values(val);
+  return [];
 }
 
 function normalizeOrderItem(item) {
@@ -248,8 +229,8 @@ function mergeOrdersById(remoteList, localList) {
     }
   };
 
-  if (Array.isArray(remoteList)) remoteList.forEach(putOrder);
-  if (Array.isArray(localList)) localList.forEach(putOrder);
+  toList(remoteList).forEach(putOrder);
+  toList(localList).forEach(putOrder);
 
   return Array.from(map.values()).sort(
     (a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || ''))
@@ -261,15 +242,15 @@ async function pushMenusSync(silent = false) {
   const shopPush = await pushRemoteJson(ownerProfile.syncCode, 'shop', ownerProfile);
   const menuPush = await pushRemoteJson(ownerProfile.syncCode, 'menus', menus);
   const ok = shopPush.ok || menuPush.ok;
-  const errs = [...shopPush.errors, ...menuPush.errors];
+  const err = shopPush.error || menuPush.error;
   const timeStr = new Date().toLocaleTimeString('id-ID');
   $('ownerSyncInfo').textContent = ok
-    ? `Kode: ${ownerProfile.syncCode} • Menu & toko tersinkron (${timeStr})`
-    : `Kode: ${ownerProfile.syncCode} • Cloud gagal (${errs.slice(0, 2).join(', ') || 'offline'}) • ${timeStr}`;
+    ? `Kode: ${ownerProfile.syncCode} • Firebase tersinkron (${timeStr})`
+    : `Kode: ${ownerProfile.syncCode} • Firebase: ${err} • ${timeStr}`;
   if (!silent) {
     notify(ok
-      ? 'Menu berhasil dikirim & disinkronkan ke Customer'
-      : `Tersimpan lokal — server cloud gagal (${errs.slice(0, 2).join(', ') || 'cek jaringan'})`);
+      ? 'Menu & info toko berhasil dikirim ke Firebase Customer'
+      : `Tersimpan lokal — gagal kirim ke Firebase (${err})`);
   }
   return ok;
 }
@@ -282,78 +263,19 @@ async function pushOrdersSync() {
 async function pullOrdersSync(silent = false) {
   const res = await fetchRemoteJson(ownerProfile.syncCode, 'orders');
   const timeStr = new Date().toLocaleTimeString('id-ID');
-  if (Array.isArray(res.data)) {
+  if (res.data !== null) {
     orders = mergeOrdersById(res.data, orders);
     saveJson('hdo_orders', orders);
     renderOrders();
-    $('ownerSyncInfo').textContent = `Kode: ${ownerProfile.syncCode} • Sinkron ${timeStr}`;
-    if (!silent) notify(`Sinkron selesai (${orders.length} pesanan tersimpan)`);
-  } else if (res.errors.length) {
-    $('ownerSyncInfo').textContent = `Kode: ${ownerProfile.syncCode} • Cloud gagal (${res.errors.join(', ')}) • ${timeStr}`;
-    if (!silent) notify(`Gagal tarik dari cloud (${res.errors.join(', ')}). Gunakan "+ Impor Kode Pesanan".`);
+    $('ownerSyncInfo').textContent = `Kode: ${ownerProfile.syncCode} • Firebase sinkron ${timeStr}`;
+    if (!silent) notify(`Pesanan tersinkron (${orders.length} pesanan)`);
+  } else if (res.error) {
+    $('ownerSyncInfo').textContent = `Kode: ${ownerProfile.syncCode} • Firebase: ${res.error} • ${timeStr}`;
+    if (!silent) notify(`Gagal tarik pesanan dari Firebase (${res.error})`);
   } else {
     $('ownerSyncInfo').textContent = `Kode: ${ownerProfile.syncCode} • Cek ${timeStr}`;
-    if (!silent) notify('Belum ada pesanan baru di cloud untuk kode ini');
+    if (!silent) notify('Belum ada pesanan di Firebase untuk kode ini');
   }
-}
-
-function extractJsonCandidates(rawText) {
-  const cleaned = rawText
-    .trim()
-    .replace(/[\u201C\u201D]/g, '"')
-    .replace(/[\u2018\u2019]/g, "'");
-
-  const candidates = [cleaned];
-  const firstArr = cleaned.indexOf('[');
-  const lastArr = cleaned.lastIndexOf(']');
-  if (firstArr !== -1 && lastArr > firstArr) {
-    candidates.push(cleaned.slice(firstArr, lastArr + 1));
-  }
-  const firstObj = cleaned.indexOf('{');
-  const lastObj = cleaned.lastIndexOf('}');
-  if (firstObj !== -1 && lastObj > firstObj) {
-    candidates.push(cleaned.slice(firstObj, lastObj + 1));
-  }
-  return candidates;
-}
-
-function importOrderJson() {
-  const raw = prompt('Tempel kode data pesanan dari Customer (bisa 1 pesanan atau daftar pesanan):');
-  if (raw === null) return;
-  if (!raw.trim()) {
-    notify('Kode pesanan masih kosong');
-    return;
-  }
-
-  let parsed = null;
-  for (const cand of extractJsonCandidates(raw)) {
-    try {
-      parsed = JSON.parse(cand);
-      break;
-    } catch {}
-  }
-
-  if (!parsed) {
-    notify('Kode tidak valid atau terpotong saat disalin. Salin ulang tanpa mengurangi tanda kurung/kutip.');
-    return;
-  }
-
-  const list = Array.isArray(parsed)
-    ? parsed
-    : (parsed && Array.isArray(parsed.orders) ? parsed.orders : [parsed]);
-
-  const normalizedList = list.map(normalizeOrderItem).filter(Boolean);
-  if (!normalizedList.length) {
-    notify('Data pesanan tidak memiliki nama pelanggan atau item pesanan.');
-    return;
-  }
-
-  const beforeCount = orders.length;
-  orders = mergeOrdersById(orders, normalizedList);
-  saveJson('hdo_orders', orders);
-  renderOrders();
-  pushOrdersSync();
-  notify(`Berhasil memproses ${normalizedList.length} pesanan (total tersimpan: ${orders.length}, sebelumnya: ${beforeCount})`);
 }
 
 function renderStats() {
@@ -367,11 +289,8 @@ function renderStats() {
 function renderOrders() {
   renderStats();
   const box = $('ordersList');
-  const importBar = `<div class="btn-row" style="margin-top:0;margin-bottom:10px;"><button id="importOrderBtn" class="outline" type="button">+ Impor Kode Pesanan</button></div>`;
-
   if (!orders.length) {
-    box.innerHTML = `${importBar}<p class="muted">Belum ada pesanan masuk. Klik "Tarik Pesanan" atau gunakan "+ Impor Kode Pesanan".</p>`;
-    $('importOrderBtn').onclick = importOrderJson;
+    box.innerHTML = '<p class="muted">Belum ada pesanan masuk. Klik "Tarik Pesanan" atau tunggu pesanan baru dari pelanggan.</p>';
     return;
   }
 
@@ -382,7 +301,7 @@ function renderOrders() {
     'Selesai': 'Baru Masuk'
   };
 
-  box.innerHTML = importBar + orders.map(o => `
+  box.innerHTML = orders.map(o => `
     <div class="order-row">
       <div class="grow">
         <div><strong>#${esc(o.code || o.id)} • ${esc(o.customerName)}</strong> <span class="status-tag">${esc(o.status || 'Baru Masuk')}</span></div>
@@ -398,8 +317,6 @@ function renderOrders() {
       </div>
     </div>
   `).join('');
-
-  $('importOrderBtn').onclick = importOrderJson;
 
   box.querySelectorAll('.advance-status').forEach(btn => {
     btn.onclick = () => {
@@ -601,7 +518,7 @@ $('saveOwnerSyncBtn').onclick = () => {
   renderOwnerHeader();
   pushMenusSync(true);
   pullOrdersSync(false);
-  notify('WA Owner, Nama Toko & Alamat tersimpan dan disinkronkan');
+  notify('WA Owner, Nama Toko & Alamat tersimpan dan disinkronkan ke Firebase');
 };
 
 $('clearOrdersBtn').onclick = () => {
@@ -617,4 +534,4 @@ renderOwnerMenus();
 renderOrders();
 pushMenusSync(true);
 pullOrdersSync(true);
-setInterval(() => pullOrdersSync(true), 15000);
+setInterval(() => pullOrdersSync(true), 10000);
